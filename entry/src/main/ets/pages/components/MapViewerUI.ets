@@ -19,8 +19,8 @@ export struct MapViewerUI {
   private minScale: number = 0.5;
   private maxScale: number = 5.0;
   // 使用资源的实际比例计算可拖动边界，缩放与手指位移保持一比一。
-  private imageWidth: number = 2938;
-  private imageHeight: number = 3000;
+  private imageWidth: number = 5560;
+  private imageHeight: number = 6770;
   private containerWidth: number = 0;
   private containerHeight: number = 0;
 
