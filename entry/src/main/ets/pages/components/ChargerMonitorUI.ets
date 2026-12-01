@@ -18,6 +18,7 @@ export struct ChargerMonitorUI {
   @Param networkRevision: number = 0;
   @Param theme: ThemeColors = ThemeManager.getDarkColors();
   @Event onManageConfig: (id: string) => void = () => {};
+  @Event onLocateStation: (stationId: number, label: string, serial: number) => void = () => {};
   @Event onAddStations: (config: ChargerConfig) => void = () => {};
 
   @Local configs: ChargerConfig[] = [];
@@ -450,6 +451,16 @@ export struct ChargerMonitorUI {
   @Monitor('allRows')
   onInfoRowsChange(): void { if (this.showStationInfo && !this.infoRow) this.showStationInfo = false; }
 
+  private locateFreeOutlet(stationId: number, outletNo: string): void {
+    if (!this.isActive || !this.hasAppeared || !this.networkOnline) return;
+    // 在双击真正完成时重读状态，避免渲染旧行或过期快照仍被当成空闲。
+    this.syncSnapshots(true);
+    const row = this.allRows.find(item => item.id === stationId);
+    const outlet = row?.outlets.find(item => item.outletNo === outletNo);
+    if (!row?.confirmed || row.paused || outlet?.status !== OutletStatus.FREE) return;
+    this.onLocateStation(stationId, `${row.name} · 插座${outlet.serial}`, outlet.serial);
+  }
+
   private openStationInfo(id: number): void {
     if (!this.allRows.some(row => row.id === id)) return;
     this.infoStationId = id;
@@ -705,6 +716,7 @@ export struct ChargerMonitorUI {
                 networkOnline: this.networkOnline, refreshCooldown: this.refreshCooldown,
                 onRetry: (id: number) => { this.manualRefresh('station', [id]); },
                 onInfo: (id: number) => { this.openStationInfo(id); },
+                onLocate: (id: number, outletNo: string) => { this.locateFreeOutlet(id, outletNo); },
                 onManage: () => { this.onManageConfig(this.currentConfig?.id || ''); } })
             }
           }).key((row: MonitorStationRow) => row.renderKey).virtualScroll()
@@ -731,6 +743,7 @@ struct MonitorStationCardUI {
   @Event onRetry: (id: number) => void = () => {};
   @Event onManage: () => void = () => {};
   @Event onInfo: (id: number) => void = () => {};
+  @Event onLocate: (id: number, outletNo: string) => void = () => {};
   @Local showMenu: boolean = false;
   private menuStationId: number = 0;
 
@@ -746,6 +759,12 @@ struct MonitorStationCardUI {
     if (action === 'info') this.onInfo(this.row.id);
     else if (action === 'refresh' && this.canRetry(this.row, this.now)) this.onRetry(this.row.id);
     else if (action === 'manage') this.onManage();
+  }
+
+  private locateOutlet(outletNo: string): void {
+    const outlet = this.row.outlets.find(item => item.outletNo === outletNo);
+    if (!this.row.confirmed || this.row.paused || outlet?.status !== OutletStatus.FREE) return;
+    this.onLocate(this.row.id, outletNo);
   }
 
   private canRetry(row: MonitorStationRow, at: number): boolean {
@@ -787,7 +806,9 @@ struct MonitorStationCardUI {
             .padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(6)
         }
       }.layoutWeight(1)
-    }.width('100%').constraintSize({ minHeight: 30 }).padding({ left: 12, right: 12, top: 3, bottom: 3 })
+    }.id(`outlet-${this.row.id}-${outlet.serial}`).width('100%').constraintSize({ minHeight: 30 }).padding({ left: 12, right: 12, top: 3, bottom: 3 })
+      .accessibilityText(`插座${outlet.serial}，${MonitorPresentation.outletStatus(outlet, this.row.confirmed)}${this.row.confirmed && outlet.status === OutletStatus.FREE ? '，双击查看地图位置' : ''}`)
+      .gesture(TapGesture({ count: 2 }).onAction(() => this.locateOutlet(outlet.outletNo)))
   }
 
   build() {

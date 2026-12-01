@@ -11,6 +11,7 @@ import { ConfigDetailUI } from './components/ConfigDetailUI';
 import { ConfigStationUI } from './components/ConfigStationUI';
 import { StationPickerUI } from './components/StationPickerUI';
 import { MapViewerUI } from './components/MapViewerUI';
+import { CampusMapLocations } from './utils/CampusMapLocations';
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -39,6 +40,11 @@ interface PickerRoute {
 struct MainApp {
   private pathStack: NavPathStack = new NavPathStack();
   @State activeTab: number = 0;
+  @State mapTargetStationId: number = 0;
+  @State mapTargetOutletSerial: number = 0;
+  @State mapTargetLabel: string = '';
+  @State mapTargetRevision: number = 0;
+  private mapJumpPending: boolean = false;
   @State pickerVisible: boolean = false;
   @State tabsVisible: boolean = true;
   @StorageProp(AppStateKeys.FOREGROUND) @Watch('onForegroundChanged') foreground: boolean = false;
@@ -213,6 +219,7 @@ struct MainApp {
           networkRevision: this.networkRevision,
           isActive: this.foreground && this.monitorVisible && this.tabsVisible,
           theme: this.theme,
+          onLocateStation: (stationId: number, label: string, serial: number) => { this.locateStation(stationId, label, serial); },
           onAddStations: (config: ChargerConfig) => { this.openPicker('add', config); },
           onManageConfig: (id: string) => {
             if (id) this.openDetail(id);
@@ -234,7 +241,9 @@ struct MainApp {
 
     // Tab 2: 地图
     TabContent() {
-      MapViewerUI({ theme: this.theme })
+      MapViewerUI({ theme: this.theme, isActive: this.foreground && this.activeTab === 1 && this.tabsVisible,
+        stationIds: Object.values(this.stationConfig), targetStationId: this.mapTargetStationId,
+        targetLabel: this.mapTargetLabel, targetOutletSerial: this.mapTargetOutletSerial, targetRevision: this.mapTargetRevision })
     }
     .tabBar(this.tabBuilder(1, '地图'))
 
@@ -265,7 +274,7 @@ struct MainApp {
     HdsTabs({ controller: tabsController }) {
       this.tabContents()
     }
-    .onChange((index: number) => { this.activeTab = index; })
+    .onChange((index: number) => { this.onTabChanged(index); })
     .barOverlap(true)
     .barPosition(BarPosition.End)
     .barFloatingStyle(this.hdsImmersiveEnabled ? {
@@ -279,6 +288,32 @@ struct MainApp {
       barWidth: { smallWidth: 280, mediumWidth: 320, largeWidth: 360 },
       barBottomMargin: 20
     })
+  }
+
+  private locateStation(stationId: number, label: string, serial: number): void {
+    if (!Number.isInteger(serial) || serial < 1 || serial > 8 || !CampusMapLocations.find(stationId)) {
+      ErrorHandler.showToast(this.getUIContext(), '该站点暂无地图位置');
+      return;
+    }
+    this.mapTargetStationId = stationId;
+    this.mapTargetOutletSerial = serial;
+    this.mapTargetLabel = label;
+    this.mapTargetRevision++;
+    this.mapJumpPending = true;
+    tabsController.changeIndex(1);
+  }
+
+  private onTabChanged(index: number): void {
+    if (index === this.activeTab) return;
+    // 手动进入地图使用配置默认视图；双击导航保留本次指定站点。
+    if (index === 1 && !this.mapJumpPending) {
+      this.mapTargetStationId = 0;
+      this.mapTargetOutletSerial = 0;
+      this.mapTargetLabel = '';
+      this.mapTargetRevision++;
+    }
+    this.mapJumpPending = false;
+    this.activeTab = index;
   }
 
   @Builder

@@ -1,6 +1,6 @@
 # 充电不愁 · HarmonyOS 7
 
-最近发布 **v1.9.1-update.2**（原包更新，内部 versionName `1.9.1`、versionCode `1009001`）。[下载未签名 HAP](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.1-update.2)
+最近发布 **v1.9.2**（versionName `1.9.2`、versionCode `1009002`）。[下载未签名 HAP](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.2)
 
 面向电子科技大学充电场景的原生 ArkTS / ArkUI 应用。查看充电站插座状态、寻找附近站点、保存常用站点组合，并浏览内置校园地图。
 
@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 监控 | 默认查看空闲、占用、故障；点击按钮才查询功率、费用、时长并显示进度。支持搜索、配置顺序及详情排序 | [ChargerMonitorUI.ets](entry/src/main/ets/pages/components/ChargerMonitorUI.ets) |
 | 配置 | 监控页切换配置；配置内按显示名称、原站名或 ID 搜索。默认和自定义配置都支持逐站添加、改别名、替换和移除，默认配置可另存为副本 | [ConfigDetailUI.ets](entry/src/main/ets/pages/components/ConfigDetailUI.ets)、[ConfigStationUI.ets](entry/src/main/ets/pages/components/ConfigStationUI.ets)、[StationPickerUI.ets](entry/src/main/ets/pages/components/StationPickerUI.ets)、[ConfigService.ets](entry/src/main/ets/pages/services/ConfigService.ets) |
-| 地图 | 内置静态校园地图；双指缩放、单指拖动、缩放按钮和复位；缩放范围 50%～500% | [MapViewerUI.ets](entry/src/main/ets/pages/components/MapViewerUI.ets) |
+| 地图 | 商业街配置默认放大至商业街；双击已确认空闲插座跳转并闪烁标记所在充电桩；双指缩放、单指拖动和复位（50%～500%） | [MapViewerUI.ets](entry/src/main/ets/pages/components/MapViewerUI.ets) |
 | 外观 | 跟随系统 / 深色 / 浅色，主题设置保存在本地；底部 HDS 浮动导航栏，支持切换沉浸材质效果 | [Index.ets](entry/src/main/ets/pages/Index.ets)、[ThemeManager.ets](entry/src/main/ets/pages/theme/ThemeManager.ets) |
 
 ### 当前源码中的站点管理
@@ -33,7 +33,7 @@
 
 首次读取配置出错时，监控页提供「重新读取配置」。设置页会保留最近一次成功读出的列表。存储格式损坏时会阻止写入，避免用默认配置覆盖个人配置。
 
-地图使用内置校园图片。双指缩放以两指中心为焦点，放大后可单指拖动到地图边缘，点击复位可恢复到居中的 100% 视图。
+地图使用内置校园图片。商业街配置打开地图时默认放大至 320%；双击监控页已确认空闲插座，自动切换到地图并以 500% 放大定位，橙色高亮环每 650 毫秒闪烁。按原图白色编号标出该插座所在的物理桩（1/2、3/4、5/6、7/8 各为一对），覆盖默认 22 站的 88 根桩。拖动后可点击「定位」回到目标，复位可查看全图。站点改名不影响定位，未标定的自定义站点会提示暂无位置。[地图点位标定](docs/map-locations.md)。双指缩放以两指中心为焦点，放大后可单指拖动到地图边缘，点击复位可恢复到居中的 100% 视图。
 
 ## 软件架构
 

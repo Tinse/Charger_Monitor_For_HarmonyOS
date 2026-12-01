@@ -141,7 +141,7 @@ const mocks = name => {
 new vm.Script(output,{filename}).runInNewContext({exports:moduleState.exports,module:moduleState,require:mocks,Date:ClockDate,console:{info(){}},setInterval:(callback,delay)=>{timers.push({callback,delay});return timers.length;},clearInterval:()=>{},setTimeout,clearTimeout});
 let childSource=completeSource.slice(completeSource.indexOf('struct MonitorStationCardUI {')).split('\n  @Builder')[0]+'\n}';
 childSource=childSource.replace('struct MonitorStationCardUI','export class MonitorStationCardUI').replace(/^\s*@Monitor\([^\n]+\)\s*$/gm,'').replace(/@(Param|Local|Event)\s+/g,'').replace(/@Computed\s*/g,'');
-const childOutput=ts.transpileModule("import { ThemeManager } from '../theme/ThemeManager';\nimport { MonitorPresentation } from '../utils/MonitorPresentation';\n"+childSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const childOutput=ts.transpileModule("import { OutletStatus } from '../ChargerModels';\nimport { ThemeManager } from '../theme/ThemeManager';\nimport { MonitorPresentation } from '../utils/MonitorPresentation';\n"+childSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
 const childModule={exports:{}};
 new vm.Script(childOutput,{filename:filename+':station-card'}).runInNewContext({module:childModule,exports:childModule.exports,require:mocks,Date:ClockDate});
 const Card=childModule.exports.MonitorStationCardUI;
@@ -310,6 +310,37 @@ async function main(){
   assert.ok(completeSource.includes('MonitorStationCardUI({ row: row.item'),'virtual rows pass their current item through @Param');
   assert.ok(completeSource.includes('@Param row: MonitorStationRow'),'station-card state must remain a reactive parameter');
   assert.ok(!completeSource.includes('this.stationCard(row.item)'),'do not restore the stale by-value virtual-row Builder');
+  // Double tap dispatch uses the current outlet record and refreshes confirmation at activation time.
+  const mapRoutes=[]; ui.onLocateStation=(id,label,serial)=>mapRoutes.push({id,label,serial});
+  ui.isActive=true; ui.hasAppeared=true; ui.networkOnline=true;
+  ui.members=[member(1),member(2)];
+  current=new Map([[1,{...snap(1),station:{id:1,name:'One',outlets:[{serial:3,outletNo:'free-1',status:1}]}}],[2,snap(2)]]);
+  ui.syncSnapshots(true);
+  card.row=ui.allRows[0]; card.onLocate=(id,no)=>ui.locateFreeOutlet(id,no);
+  const callsBeforeLocate=[baseCalls.length,detailCalls.length];
+  card.locateOutlet('free-1');
+  assert.equal(mapRoutes.length,1);
+  assert.equal(mapRoutes[0].id,1);
+  assert.ok(mapRoutes[0].label.includes('插座3'));
+  assert.equal(mapRoutes[0].serial,3,'map target carries the exact socket serial from the latest snapshot');
+  assert.deepEqual([baseCalls.length,detailCalls.length],callsBeforeLocate,'locating a free outlet makes no network requests');
+  card.row=ui.allRows[1]; card.locateOutlet('2-1');
+  assert.equal(mapRoutes.length,1,'occupied outlets do not route to the map');
+  card.row=ui.allRows[0]; current.get(1).station.outlets[0].status=2;
+  card.locateOutlet('free-1');
+  assert.equal(mapRoutes.length,1,'a stale visual free row cannot navigate after the live snapshot became occupied');
+  current.get(1).station.outlets[0].status=1;
+  now+=ApiConfig.STATION_CONFIRM_DURATION; card.locateOutlet('free-1');
+  assert.equal(mapRoutes.length,1,'confirmation expiration is checked at gesture time, even before the UI clock tick');
+  current.set(1,{...snap(1),station:{id:1,name:'One',outlets:[{serial:3,outletNo:'free-1',status:1}]}});
+  ui.networkOnline=false; ui.locateFreeOutlet(1,'free-1');
+  assert.equal(mapRoutes.length,1,'offline history cannot navigate as a confirmed free outlet');
+  ui.networkOnline=true;ui.isActive=false;ui.locateFreeOutlet(1,'free-1');
+  assert.equal(mapRoutes.length,1,'hidden monitor does not dispatch a late double tap');
+  ui.isActive=true;ui.members=[member(1,true),member(2)];ui.locateFreeOutlet(1,'free-1');
+  assert.equal(mapRoutes.length,1,'paused members cannot route through a recycled row');
+  assert.ok(completeSource.includes('TapGesture({ count: 2 })'),'the row attaches a double-tap recognizer');
+
   console.log('PASS monitor model/controller: complete rows; confirmed coverage; unknown/zero sort; due/backoff; fixed explicit detail targets; stop/network/generation isolation; targeted retry; 30s/10min expiry; compact presentation and request-free info panel');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
