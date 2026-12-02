@@ -14,7 +14,7 @@
     },
     {
       "name": "location_permission_reason",
-      "value": "需要获取您的位置信息来查找附近的充电站点"
+      "value": "用于在校园地图显示您的实时位置，以及查找附近的充电站点"
     }
   ]
 }

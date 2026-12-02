@@ -53,4 +53,40 @@ view = M.focus(400, 800, 0, 0, NaN, Infinity, NaN);
 assert.ok(Object.values(view).every(Number.isFinite));
 point = M.point(400, 800, 0, 0, NaN, Infinity, NaN, NaN, Infinity);
 near(point.x, 200, 'invalid dimensions x'); near(point.y, 400, 'invalid dimensions y');
-console.log('PASS map viewport: contain letterboxing, portrait/landscape focus, boundary clamping, scale limits, marker alignment during zoom/pan and initial layout');
+// A 3x display must share explicit integer-pixel image dimensions with every overlay.
+// These fixtures are physical image boxes: portrait 1080x1315 px, landscape 887x1080 px.
+let fitted = M.fitted(360, 600, 5560, 6770, 3);
+near(fitted.width * 3, 1080, 'portrait fitted physical width');
+near(fitted.height * 3, 1315, 'portrait fitted physical height');
+point = M.point(360, 600, 5560, 6770, 0, 0, 1, 0, 0, 3);
+near(point.x, 0, 'pixel-aligned portrait left edge');
+near(point.y, 80 + 5 / 6, 'pixel-aligned portrait top letterbox');
+point = M.point(360, 600, 5560, 6770, 1, 1, 1, 0, 0, 3);
+near(point.x, 360, 'pixel-aligned portrait right edge');
+near(point.y, 519 + 1 / 6, 'pixel-aligned portrait bottom letterbox');
+fitted = M.fitted(600, 360, 5560, 6770, 3);
+near(fitted.width * 3, 887, 'landscape fitted physical width');
+near(fitted.height * 3, 1080, 'landscape fitted physical height');
+point = M.point(600, 360, 5560, 6770, 0, 0, 1, 0, 0, 3);
+near(point.x, 152 + 1 / 6, 'pixel-aligned landscape left letterbox'); near(point.y, 0, 'landscape top edge');
+for (const ratio of [1, 1.25, 2, 2.625, 3, 4]) for (const [w, h] of [[360, 600], [600, 360]]) {
+  fitted = M.fitted(w, h, 5560, 6770, ratio);
+  near(fitted.width * ratio, Math.round(fitted.width * ratio), 'fitted width is a whole physical pixel');
+  near(fitted.height * ratio, Math.round(fitted.height * ratio), 'fitted height is a whole physical pixel');
+  assert.ok(fitted.width <= w + .5 / ratio && fitted.height <= h + .5 / ratio, 'fitting can exceed the view by at most half a pixel');
+  view = M.focus(w, h, 5560, 6770, .4, .6, 5, ratio);
+  point = M.point(w, h, 5560, 6770, .4, .6, view.scale, view.offsetX, view.offsetY, ratio);
+  near(point.x, w / 2, 'pixel-aligned focus shares marker x');
+  near(point.y, h / 2, 'pixel-aligned focus shares marker y');
+}
+// Legacy callers and unavailable/invalid density preserve the continuous fit; no NaN is introduced.
+const continuous = M.fitted(360, 600, 5560, 6770);
+assert.notEqual(continuous.height * 3, 1315);
+for (const ratio of [0, -1, NaN, Infinity]) {
+  fitted = M.fitted(360, 600, 5560, 6770, ratio);
+  near(fitted.width, continuous.width, 'unavailable density preserves continuous width');
+  near(fitted.height, continuous.height, 'unavailable density preserves continuous height');
+}
+fitted = M.fitted(0, 600, 5560, 6770, 3);
+near(fitted.width, 0, 'pre-layout pixel-aligned width'); near(fitted.height, 0, 'pre-layout pixel-aligned height');
+console.log('PASS map viewport: contain geometry and legacy behavior; physical-pixel aligned portrait/landscape fitting at six densities; shared focus/marker transforms, boundary clamping, zoom/pan and invalid layout');

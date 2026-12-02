@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.example.uestc_charger_monitor",
     "vendor": "example",
-    "versionCode": 1009002,
-    "versionName": "1.9.2",
+    "versionCode": 1009003,
+    "versionName": "1.9.3-beta.1",
     "icon": "$media:charger_icon",
     "configuration": "$profile:configuration",
     "label": "$string:app_name"

@@ -9,12 +9,12 @@ export interface MapScreenPoint {
   y: number;
 }
 
-interface MapDimensions {
+export interface MapDimensions {
   width: number;
   height: number;
 }
 
-// 图片使用 Contain 居中显示，定位与标记共用同一套坐标换算。
+// 图片与标记共用适合视口的居中尺寸；可按设备像素对齐后显式绘制。
 export class MapViewport {
   private static finite(value: number, fallback: number = 0): number {
     return Number.isFinite(value) ? value : fallback;
@@ -28,19 +28,26 @@ export class MapViewport {
     return Math.max(0.5, Math.min(5, MapViewport.finite(value, 1)));
   }
 
-  private static fitted(width: number, height: number, imageWidth: number, imageHeight: number): MapDimensions {
+  static fitted(width: number, height: number, imageWidth: number, imageHeight: number,
+    pixelRatio: number = 0): MapDimensions {
     if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(imageWidth) ||
       !Number.isFinite(imageHeight) || width <= 0 || height <= 0 || imageWidth <= 0 || imageHeight <= 0) {
       return { width: 0, height: 0 };
     }
     const fit = Math.min(width / imageWidth, height / imageHeight);
+    if (Number.isFinite(pixelRatio) && pixelRatio > 0) {
+      return {
+        width: Math.round(imageWidth * fit * pixelRatio) / pixelRatio,
+        height: Math.round(imageHeight * fit * pixelRatio) / pixelRatio
+      };
+    }
     return { width: imageWidth * fit, height: imageHeight * fit };
   }
 
   static focus(width: number, height: number, imageWidth: number, imageHeight: number,
-    x: number, y: number, scale: number): MapViewTransform {
+    x: number, y: number, scale: number, pixelRatio: number = 0): MapViewTransform {
     const zoom = MapViewport.scale(scale);
-    const fitted = MapViewport.fitted(width, height, imageWidth, imageHeight);
+    const fitted = MapViewport.fitted(width, height, imageWidth, imageHeight, pixelRatio);
     const scaledWidth = fitted.width * zoom;
     const scaledHeight = fitted.height * zoom;
     const maxX = Math.max(0, (scaledWidth - MapViewport.finite(width)) / 2);
@@ -53,8 +60,8 @@ export class MapViewport {
   }
 
   static point(width: number, height: number, imageWidth: number, imageHeight: number,
-    x: number, y: number, scale: number, offsetX: number, offsetY: number): MapScreenPoint {
-    const fitted = MapViewport.fitted(width, height, imageWidth, imageHeight);
+    x: number, y: number, scale: number, offsetX: number, offsetY: number, pixelRatio: number = 0): MapScreenPoint {
+    const fitted = MapViewport.fitted(width, height, imageWidth, imageHeight, pixelRatio);
     const zoom = MapViewport.scale(scale);
     return {
       x: MapViewport.finite(width) / 2 + (MapViewport.ratio(x) - 0.5) * fitted.width * zoom + MapViewport.finite(offsetX),
