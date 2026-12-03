@@ -2,6 +2,7 @@
 import { ChargerConfig } from './ChargerModels';
 import { ConfigService } from './services/ConfigService';
 import { StationService } from './services/StationService';
+import { MapLocationSettings } from './services/MapLocationSettings';
 import { NetworkState } from './services/NetworkState';
 import { ThemeManager, ThemeMode, ThemeColors } from './theme/ThemeManager';
 import { AppStateKeys } from './AppState';
@@ -82,6 +83,51 @@ struct MainApp {
   @State hdsImmersiveEnabled: boolean = true;
   @State appearanceBusy: boolean = true;
 
+  @State liveLocationEnabled: boolean = false;
+  @State locationSettingsBusy: boolean = true;
+  @State locationSettingsReadError: boolean = false;
+  @State locationSettingsRevision: number = 0;
+  private locationSettingsVersion: number = 0;
+
+  private async loadLocationSettings(): Promise<void> {
+    const version = ++this.locationSettingsVersion;
+    this.locationSettingsBusy = true;
+    this.locationSettingsReadError = false;
+    this.liveLocationEnabled = false;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const enabled = await MapLocationSettings.load(context);
+      if (version === this.locationSettingsVersion) this.liveLocationEnabled = enabled;
+    } catch (error) {
+      if (version === this.locationSettingsVersion) this.locationSettingsReadError = true;
+    } finally {
+      if (version === this.locationSettingsVersion) this.locationSettingsBusy = false;
+    }
+  }
+
+  private async setLiveLocationEnabled(enabled: boolean): Promise<void> {
+    if (this.locationSettingsBusy || this.locationSettingsReadError || this.liveLocationEnabled === enabled) return;
+    const version = ++this.locationSettingsVersion;
+    const previous = this.liveLocationEnabled;
+    this.locationSettingsBusy = true;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      await MapLocationSettings.save(context, enabled, previous);
+      // 保存成功后才启用，避免失败的写入短暂启动定位。
+      if (version === this.locationSettingsVersion) this.liveLocationEnabled = enabled;
+    } catch (error) {
+      if (version === this.locationSettingsVersion) {
+        ErrorHandler.showToast(this.getUIContext(), '实时定位设置保存失败，请重试');
+      }
+    } finally {
+      if (version === this.locationSettingsVersion) {
+        this.locationSettingsBusy = false;
+        // 即使保存立即失败，也同步原生 Toggle 的视觉值与已保存状态。
+        this.locationSettingsRevision++;
+      }
+    }
+  }
+
   // 系统深色模式变化回调
   onSystemDarkModeChange(): void {
     this.updateThemeColors();
@@ -149,11 +195,13 @@ struct MainApp {
     ConfigService.addListener(this.configListener);
     this.loadStationConfig();
     this.initTheme();
+    this.loadLocationSettings();
   }
 
   aboutToDisappear() {
     this.network.stop();
     this.configReadVersion++;
+    this.locationSettingsVersion++;
     ConfigService.removeListener(this.configListener);
   }
 
@@ -242,6 +290,7 @@ struct MainApp {
     // Tab 2: 地图
     TabContent() {
       MapViewerUI({ theme: this.theme, isActive: this.foreground && this.activeTab === 1 && this.tabsVisible,
+        liveLocationEnabled: this.liveLocationEnabled,
         stationIds: Object.values(this.stationConfig), targetStationId: this.mapTargetStationId,
         targetLabel: this.mapTargetLabel, targetOutletSerial: this.mapTargetOutletSerial, targetRevision: this.mapTargetRevision })
     }
@@ -258,6 +307,12 @@ struct MainApp {
         themeMode: this.themeMode,
         hdsImmersiveEnabled: this.hdsImmersiveEnabled,
         appearanceBusy: this.appearanceBusy,
+        liveLocationEnabled: this.liveLocationEnabled,
+        locationSettingsBusy: this.locationSettingsBusy,
+        locationSettingsReadError: this.locationSettingsReadError,
+        locationSettingsRevision: this.locationSettingsRevision,
+        onLiveLocationChange: (enabled: boolean) => { this.setLiveLocationEnabled(enabled); },
+        onRetryLocationSettings: () => { this.loadLocationSettings(); },
         onImmersiveChange: (enabled: boolean) => { this.setImmersiveEnabled(enabled); },
         onThemeChange: (mode: ThemeMode) => {
           this.setThemeMode(mode);

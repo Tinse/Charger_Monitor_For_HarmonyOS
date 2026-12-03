@@ -15,10 +15,16 @@ export struct SettingsUI {
   @Param themeMode: ThemeMode = ThemeMode.SYSTEM;
   @Param hdsImmersiveEnabled: boolean = true;
   @Param appearanceBusy: boolean = false;
+  @Param liveLocationEnabled: boolean = false;
+  @Param locationSettingsBusy: boolean = true;
+  @Param locationSettingsReadError: boolean = false;
+  @Param locationSettingsRevision: number = 0;
   @Event onAdd: () => void = () => {};
   @Event onOpen: (id: string) => void = (_id: string) => {};
   @Event onThemeChange: (mode: ThemeMode) => void = () => {};
   @Event onImmersiveChange: (enabled: boolean) => void = () => {};
+  @Event onLiveLocationChange: (enabled: boolean) => void = () => {};
+  @Event onRetryLocationSettings: () => void = () => {};
   @Local configs: ChargerConfig[] = [];
   @Local restoring: boolean = false;
   @Local query: string = '';
@@ -160,6 +166,31 @@ export struct SettingsUI {
           }.width('100%').padding(16)
         }.width('100%').constraintSize({ minHeight: 52 }).type(ButtonType.Normal).borderRadius(16)
           .backgroundColor(this.theme.cardBackground).onClick(() => this.onAdd())
+        Text('地图').width('100%').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).margin({ top: 4 })
+        Column({ space: 12 }) {
+          Row({ space: 12 }) {
+            Column({ space: 5 }) {
+              Text('实时定位').fontSize(15).fontColor(this.theme.textPrimary)
+              Text('显示位置、方向与精度圈，默认关闭').fontSize(12).fontColor(this.theme.textSecondary)
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            ForEach([this.locationSettingsRevision], (_revision: number) => {
+              Toggle({ type: ToggleType.Switch, isOn: this.liveLocationEnabled })
+                .id('liveLocationToggle').accessibilityText('实时定位')
+                .responseRegion({ x: 0, y: -5, width: '100%', height: 42 })
+                .enabled(!this.locationSettingsBusy && !this.locationSettingsReadError)
+                .selectedColor(this.theme.accent).onChange((enabled: boolean) => this.onLiveLocationChange(enabled))
+            }, (revision: number) => String(revision))
+          }.width('100%')
+          if (this.locationSettingsReadError) {
+            Row({ space: 12 }) {
+              Text('定位设置读取失败').fontSize(12).fontColor(this.theme.textSecondary).layoutWeight(1)
+              Button('重新读取').id('retryLocationSettings').fontSize(12)
+                .fontColor(this.theme.accent).backgroundColor(this.theme.cardBackground)
+                .constraintSize({ minHeight: 40 }).enabled(!this.locationSettingsBusy)
+                .onClick(() => this.onRetryLocationSettings())
+            }.width('100%')
+          }
+        }.padding(16).backgroundColor(this.theme.cardBackground).borderRadius(16)
         Text('外观').width('100%').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).margin({ top: 4 })
         Column({ space: 16 }) {
           Text('主题模式').fontSize(15).fontColor(this.theme.textPrimary).width('100%')

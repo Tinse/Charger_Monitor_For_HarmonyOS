@@ -1,6 +1,8 @@
 # 充电不愁 · HarmonyOS 7
 
-当前内测版 **v1.9.3-beta.1**（versionName `1.9.3-beta.1`、versionCode `1009003`），包含实时位置与方向。[下载内测 HAP](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.3-beta.1)。正式版仍为 [v1.9.2](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.2)。
+当前内测发布 **v1.9.3-beta.2**，新增默认关闭的实时定位开关。[下载内测 HAP](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.3-beta.2)。本次直接发布已验证的 HAP，包内 versionName 仍为 `1.9.3-beta.1`、versionCode 为 `1009003`。正式版仍为 [v1.9.2](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.2)。
+
+本次更新：在「设置 → 地图」增加「实时定位」开关，默认关闭，保存开启或关闭的选择。已有系统定位授权也不会自动开启；关闭后停止地图的位置与方向监听，隐藏我的位置和精度圈，保留找桩标记及地图操作。读取设置失败时保持关闭并支持重试。
 
 面向电子科技大学充电场景的原生 ArkTS / ArkUI 应用。查看充电站插座状态、寻找附近站点、保存常用站点组合，并浏览内置校园地图。
 
@@ -216,6 +218,11 @@ node scripts/test-refresh.cjs
 node scripts/test-station-picker.cjs
 node scripts/test-monitor.cjs
 node scripts/test-network.cjs
+node scripts/test-map-location-settings.cjs
+node scripts/test-map-location-controller.cjs
+node scripts/test-map-location.cjs
+node scripts/test-map-component.cjs
+node scripts/test-map-navigation.cjs
 ```
 
 刷新脚本用可控时钟、站点服务替身和模拟 HTTP 响应，覆盖冷却与慢请求互斥、全部或部分失败、并发上限、缓存清除后的旧响应、定位来源与实际获取时间，以及功率单位和缺失字段的解析。

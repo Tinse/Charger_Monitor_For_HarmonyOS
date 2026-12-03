@@ -73,6 +73,7 @@ const { MapViewerUI } = compile(source, filename, name => {
   Curve: { EaseOut: 'easeOut' }
 });
 const ui = new MapViewerUI();
+assert.equal(ui.liveLocationEnabled, false, 'fresh and upgraded installs require an explicit app opt-in');
 ui.getUIContext = () => ({ animateTo: (_options, callback) => callback(), getHostContext:()=>({}), vp2px: value => value * 3 });
 ui.isActive = true; ui.targetStationId = 74677; ui.targetLabel = '主楼C区1号';
 ui.aboutToAppear();
@@ -144,7 +145,19 @@ assert.ok(Math.abs(firstView.x-ui.offsetX)+Math.abs(firstView.y-ui.offsetY)>1,'a
 assert.equal(timers.size,1,'repeated same-station navigation cannot duplicate the pulse timer');
 ui.aboutToDisappear();
 // Live location stays separate from the station target and follows only after an explicit action.
+assert.equal(locationStarts.length, 0, 'all preceding map navigation/zoom/lifecycle actions work without starting location');
 ui.isActive=true;ui.targetStationId=56924;ui.targetOutletSerial=2;ui.aboutToAppear();
+ui.requestMyLocation();
+assert.equal(locationStarts.length, 0, 'a direct manual request cannot bypass the disabled app setting');
+ui.locationService.emit({status:'tracking',hasFix:true,latitude:30.749604952,longitude:103.926852465});
+assert.equal(ui.liveLocation.hasFix, false, 'disabled setting rejects even a platform-authorized fix');
+assert.equal(ui.canShowMyLocation(), false);
+const disabledView={x:ui.offsetX,y:ui.offsetY,scale:ui.scaleValue};
+ui.liveLocationEnabled=true;ui.onLiveLocationChanged();
+assert.equal(locationStarts.length, 1);
+assert.deepEqual({x:ui.offsetX,y:ui.offsetY,scale:ui.scaleValue},disabledView,'enabling location preserves the station viewport');
+ui.onLiveLocationChanged();
+assert.equal(locationStarts.length, 1, 'repeated setting notifications cannot duplicate subscriptions');
 assert.equal(locationStarts.at(-1),false,'opening a map must not request permission automatically');
 const streetView={x:ui.offsetX,y:ui.offsetY};
 const fix={status:'tracking',hasFix:true,latitude:30.749604952,longitude:103.926852465,
@@ -184,7 +197,22 @@ ui.isActive=true;ui.onFocusChanged();ui.requestMyLocation();
 assert.equal(locationStarts.at(-1),true,'my-position action requests missing permission');
 const requestingCount=locationStarts.length;ui.requestMyLocation();
 assert.equal(locationStarts.length,requestingCount,'rapid repeated taps cannot duplicate an in-flight permission request');
+const selectedStation=ui.locatedStationId, selectedPulse=ui.pulseTimer;
+ui.liveLocationEnabled=false;ui.onLiveLocationChanged();
+assert.equal(ui.locationRunning,false);assert.equal(ui.requestingMyLocation,false);
+assert.equal(ui.followMyLocation,false);assert.equal(ui.liveLocation.hasFix,false);
+assert.equal(ui.locatedStationId,selectedStation,'disabling personal location preserves the station destination');
+assert.equal(ui.pulseTimer,selectedPulse,'disabling personal location leaves the station highlight running');
+ui.locationService.emit(fix);ui.requestMyLocation();
+assert.equal(ui.liveLocation.hasFix,false,'late permission/location completion cannot restore a disabled marker');
+assert.equal(locationStarts.length,requestingCount);
+ui.isActive=false;ui.liveLocationEnabled=true;ui.onLiveLocationChanged();
+assert.equal(locationStarts.length,requestingCount,'enabling from settings does not track in the hidden map');
+ui.isActive=true;ui.onFocusChanged();
+assert.equal(locationStarts.length,requestingCount+1,'returning to the map restarts exactly once after opt-in');
+assert.equal(locationStarts.at(-1),false,'reenabling never requests permission automatically');
 ui.aboutToDisappear();
+assert.match(complete,/if \(this\.liveLocationEnabled\)\s*\{\s*Button\(\)/,'the personal-location card is hidden while off');
 
 // Evaluate the actual render bindings as well as the methods: changing a marker's width or its
 // top-left subtraction must not silently move its visual center away from the image coordinate.
@@ -254,6 +282,7 @@ const poles = [
 function componentAt(pole, width, height) {
   const component = new MapViewerUI();
   component.getUIContext = ui.getUIContext;
+  component.liveLocationEnabled = true;
   component.isActive = true; component.targetStationId = pole.id; component.targetOutletSerial = pole.serial;
   component.aboutToAppear(); component.applyArea({}, { width, height });
   assert.equal(component.renderPixelRatio, 3, 'the real component reads display density before fitting the image');
@@ -351,4 +380,26 @@ for (const view of views) {
   component.aboutToDisappear();
 }
 assert.equal(timers.size, 0, 'all geometry fixtures clean up their pulse timers');
-console.log('PASS map component: lifecycle and permission/follow behavior; blue/pole/rendered-circle alignment at 50/100/320/500%, both charging areas and orientations; real pan/pinch callbacks, independent meter-radius checks and orientation refocus');
+// An old permission request can finish after a later opt-in has started a new one.
+async function verifyLateRequestCompletion() {
+  const component = new MapViewerUI();
+  component.getUIContext = ui.getUIContext;
+  component.isActive = true; component.liveLocationEnabled = true;
+  const pending = [];
+  component.locationService.start = (_context, request) => request ?
+    new Promise(resolve => pending.push(resolve)) : Promise.resolve();
+  component.aboutToAppear();
+  const first = component.requestMyLocation();
+  assert.equal(component.requestingMyLocation, true);
+  component.liveLocationEnabled = false; component.onLiveLocationChanged();
+  assert.equal(component.requestingMyLocation, false, 'disabling clears an outstanding request indicator');
+  component.liveLocationEnabled = true; component.onLiveLocationChanged();
+  const second = component.requestMyLocation();
+  pending[0](); await first;
+  assert.equal(component.requestingMyLocation, true, 'old request completion cannot unlock a newer request');
+  pending[1](); await second;
+  assert.equal(component.requestingMyLocation, false);
+  component.aboutToDisappear();
+  console.log('PASS map component: default-off opt-in, disabled callbacks, late request isolation; lifecycle and follow; blue/pole/rendered-circle alignment at 50/100/320/500%, both areas and orientations; real pan/pinch and resize');
+}
+verifyLateRequestCompletion().catch(error => { console.error(error); process.exitCode = 1; });

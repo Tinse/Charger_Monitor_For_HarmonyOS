@@ -9,6 +9,7 @@ import { ThemeManager, ThemeColors } from '../theme/ThemeManager';
 @Component
 export struct MapViewerUI {
   @Prop @Watch('onFocusChanged') isActive: boolean = false;
+  @Prop @Watch('onLiveLocationChanged') liveLocationEnabled: boolean = false;
   @Prop @Watch('onFocusChanged') stationIds: number[] = [];
   @Prop targetStationId: number = 0;
   @Prop targetOutletSerial: number = 0;
@@ -23,8 +24,9 @@ export struct MapViewerUI {
   @State requestingMyLocation: boolean = false;
   private focusSignature: string = '';
   private locationRunning: boolean = false;
+  private locationRequestVersion: number = 0;
   private locationService: MapLocationService = new MapLocationService((state: MapLocationState) => {
-    if (!this.appeared || !this.isActive) return;
+    if (!this.appeared || !this.isActive || !this.liveLocationEnabled) return;
     this.liveLocation = state;
     if (this.followMyLocation && state.status === 'tracking' && this.canShowMyLocation()) this.centerMyLocation();
   });
@@ -71,10 +73,7 @@ export struct MapViewerUI {
 
   onFocusChanged(): void {
     if (!this.isActive || !this.appeared) { this.stopPulse(); this.stopMyLocation(); return; }
-    if (!this.locationRunning) {
-      this.locationRunning = true;
-      this.locationService.start(this.getUIContext().getHostContext() as common.UIAbilityContext, false);
-    }
+    this.onLiveLocationChanged();
     const signature = `${this.targetRevision}:${this.targetStationId}:${this.targetOutletSerial}:` +
       this.stationIds.slice().sort((a: number, b: number) => a - b).join(',');
     if (signature !== this.focusSignature) {
@@ -85,20 +84,36 @@ export struct MapViewerUI {
     }
   }
 
+  onLiveLocationChanged(): void {
+    if (!this.liveLocationEnabled) this.followMyLocation = false;
+    if (!this.liveLocationEnabled || !this.isActive || !this.appeared) {
+      this.stopMyLocation();
+      return;
+    }
+    if (!this.locationRunning) {
+      this.locationRunning = true;
+      this.locationService.start(this.getUIContext().getHostContext() as common.UIAbilityContext, false);
+    }
+  }
+
   private stopMyLocation(): void {
+    this.locationRequestVersion++;
     this.locationRunning = false;
+    this.requestingMyLocation = false;
     this.locationService.stop();
     this.liveLocation = MapLocationService.initialState();
   }
 
   private async requestMyLocation(): Promise<void> {
-    if (!this.appeared || !this.isActive || this.requestingMyLocation) return;
+    if (!this.liveLocationEnabled || !this.appeared || !this.isActive || this.requestingMyLocation) return;
     if (this.liveLocation.status === 'disabled') {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       context.startAbility({ bundleName: 'com.huawei.hmos.settings',
         abilityName: 'com.huawei.hmos.settings.MainAbility', uri: 'location_manager_settings' })
         .catch(() => {
-          if (this.isActive) this.liveLocation.message = '请在系统设置中开启位置服务后重试';
+          if (this.appeared && this.isActive && this.liveLocationEnabled) {
+            this.liveLocation.message = '请在系统设置中开启位置服务后重试';
+          }
         });
       return;
     }
@@ -109,15 +124,16 @@ export struct MapViewerUI {
     }
     this.locationRunning = true;
     this.requestingMyLocation = true;
+    const version = ++this.locationRequestVersion;
     try {
       await this.locationService.start(this.getUIContext().getHostContext() as common.UIAbilityContext, true);
     } finally {
-      this.requestingMyLocation = false;
+      if (version === this.locationRequestVersion) this.requestingMyLocation = false;
     }
   }
 
   private canShowMyLocation(): boolean {
-    return this.liveLocation.hasFix &&
+    return this.liveLocationEnabled && this.liveLocation.hasFix &&
       CampusMapProjection.project(this.liveLocation.latitude, this.liveLocation.longitude)?.inside === true;
   }
 
@@ -318,27 +334,29 @@ export struct MapViewerUI {
         }.padding(12).width('90%').position({ x: '5%', y: 12 }).borderRadius(16)
           .backgroundColor(this.theme.cardBackground)
       }
-      Button() {
-        Row({ space: 8 }) {
-          Stack() {
-            Circle().width(18).height(18).fill(Color.Transparent).stroke(this.theme.accent).strokeWidth(1.5)
-            Circle().width(6).height(6).fill(this.followMyLocation ? this.theme.accent : Color.Transparent)
-              .stroke(this.theme.accent).strokeWidth(1.5)
-            Rect().width(2).height(5).fill(this.theme.accent).position({ x: 11, y: 0 })
-            Rect().width(2).height(5).fill(this.theme.accent).position({ x: 11, y: 19 })
-            Rect().width(5).height(2).fill(this.theme.accent).position({ x: 0, y: 11 })
-            Rect().width(5).height(2).fill(this.theme.accent).position({ x: 19, y: 11 })
-          }.width(24).height(24)
-          Column({ space: 3 }) {
-            Text(this.myLocationTitle()).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).maxLines(2)
-            Text(this.myLocationHint()).id('mapMyLocationStatus').fontSize(10).fontColor(this.theme.textSecondary).maxLines(2)
-          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        }.padding(10)
-      }.id('mapMyLocation').type(ButtonType.Normal).width(Math.max(180, this.containerWidth - 104))
-        .enabled(!this.requestingMyLocation)
-        .borderRadius(14).backgroundColor(this.theme.cardBackground)
-        .position({ x: 16, y: Math.max(100, this.containerHeight - 166) })
-        .accessibilityText('定位到我的位置，点击开始或重新定位').onClick(() => this.requestMyLocation())
+      if (this.liveLocationEnabled) {
+        Button() {
+          Row({ space: 8 }) {
+            Stack() {
+              Circle().width(18).height(18).fill(Color.Transparent).stroke(this.theme.accent).strokeWidth(1.5)
+              Circle().width(6).height(6).fill(this.followMyLocation ? this.theme.accent : Color.Transparent)
+                .stroke(this.theme.accent).strokeWidth(1.5)
+              Rect().width(2).height(5).fill(this.theme.accent).position({ x: 11, y: 0 })
+              Rect().width(2).height(5).fill(this.theme.accent).position({ x: 11, y: 19 })
+              Rect().width(5).height(2).fill(this.theme.accent).position({ x: 0, y: 11 })
+              Rect().width(5).height(2).fill(this.theme.accent).position({ x: 19, y: 11 })
+            }.width(24).height(24)
+            Column({ space: 3 }) {
+              Text(this.myLocationTitle()).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).maxLines(2)
+              Text(this.myLocationHint()).id('mapMyLocationStatus').fontSize(10).fontColor(this.theme.textSecondary).maxLines(2)
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          }.padding(10)
+        }.id('mapMyLocation').type(ButtonType.Normal).width(Math.max(180, this.containerWidth - 104))
+          .enabled(!this.requestingMyLocation)
+          .borderRadius(14).backgroundColor(this.theme.cardBackground)
+          .position({ x: 16, y: Math.max(100, this.containerHeight - 166) })
+          .accessibilityText('定位到我的位置，点击开始或重新定位').onClick(() => this.requestMyLocation())
+      }
       // Floating toolbar card in bottom-right corner
       Column({ space: 4 }) {
         // Zoom in button
