@@ -14,6 +14,7 @@ import { ConfigStationUI } from './components/ConfigStationUI';
 import { StationPickerUI } from './components/StationPickerUI';
 import { MapViewerUI } from './components/MapViewerUI';
 import { CampusMapLocations } from './utils/CampusMapLocations';
+import { MapTapTrigger } from './utils/MapTapTrigger';
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -42,6 +43,8 @@ interface PickerRoute {
 struct MainApp {
   private pathStack: NavPathStack = new NavPathStack();
   @State activeTab: number = 0;
+  @State campusMode: boolean = false;
+  private mapTapTrigger: MapTapTrigger = new MapTapTrigger();
   @State mapTargetStationId: number = 0;
   @State mapTargetOutletSerial: number = 0;
   @State mapTargetLabel: string = '';
@@ -231,6 +234,7 @@ struct MainApp {
   }
 
   aboutToDisappear() {
+    this.mapTapTrigger.reset();
     this.network.stop();
     this.configReadVersion++;
     this.locationSettingsVersion++;
@@ -239,7 +243,28 @@ struct MainApp {
   }
 
   onForegroundChanged() {
+    if (!this.foreground) this.mapTapTrigger.reset();
     if (this.foreground) this.network.refresh();
+  }
+
+  private onTabBarClicked(index: number): void {
+    if (index !== 1 || !this.foreground || !this.tabsVisible || this.campusMode) {
+      this.mapTapTrigger.reset();
+      return;
+    }
+    if (!this.mapTapTrigger.tap(Date.now())) return;
+    this.mapTargetStationId = 0;
+    this.mapTargetOutletSerial = 0;
+    this.mapTargetLabel = '';
+    this.mapTargetRevision++;
+    this.mapJumpPending = false;
+    this.campusMode = true;
+    ErrorHandler.showToast(this.getUIContext(), '发疯模式已开启 · 正在查看清水河全校充电站');
+  }
+
+  private exitCampusMode(): void {
+    this.mapTapTrigger.reset();
+    this.campusMode = false;
   }
 
   private async loadStationConfig(): Promise<void> {
@@ -323,6 +348,7 @@ struct MainApp {
     // Tab 2: 地图
     TabContent() {
       MapViewerUI({ theme: this.theme, isActive: this.foreground && this.activeTab === 1 && this.tabsVisible,
+        campusMode: this.campusMode, onExitCampusMode: () => { this.exitCampusMode(); },
         liveLocationEnabled: this.liveLocationEnabled,
         mapTransparency: this.mapTransparency, hdsImmersiveEnabled: this.hdsImmersiveEnabled,
         stationIds: Object.values(this.stationConfig), targetStationId: this.mapTargetStationId,
@@ -368,6 +394,7 @@ struct MainApp {
       this.tabContents()
     }
     .onChange((index: number) => { this.onTabChanged(index); })
+    .onTabBarClick((index: number) => { this.onTabBarClicked(index); })
     .barOverlap(true)
     .barPosition(BarPosition.End)
     .barFloatingStyle(this.hdsImmersiveEnabled ? {
@@ -388,6 +415,8 @@ struct MainApp {
       ErrorHandler.showToast(this.getUIContext(), '该站点暂无地图位置');
       return;
     }
+    // Explicit socket navigation restores the precise-pole view from campus overview.
+    this.exitCampusMode();
     this.mapTargetStationId = stationId;
     this.mapTargetOutletSerial = serial;
     this.mapTargetLabel = label;
@@ -397,6 +426,7 @@ struct MainApp {
   }
 
   private onTabChanged(index: number): void {
+    if (index !== 1) this.mapTapTrigger.reset();
     if (index === this.activeTab) return;
     // 手动进入地图使用配置默认视图；双击导航保留本次指定站点。
     if (index === 1 && !this.mapJumpPending) {

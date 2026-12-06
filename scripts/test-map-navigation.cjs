@@ -6,9 +6,14 @@ const root = path.resolve(__dirname, '..');
 const studio = process.env.DEVECO_CLI_STUDIO_PATH;
 if (!studio) throw new Error('Set DEVECO_CLI_STUDIO_PATH.');
 const ts = require(path.join(studio, 'sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript'));
+const triggerModule = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'entry/src/main/ets/pages/utils/MapTapTrigger.ets'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
+}).outputText, { module: triggerModule, exports: triggerModule.exports });
 const source = fs.readFileSync(path.join(root, 'entry/src/main/ets/pages/Index.ets'), 'utf8').replace(/\r\n/g, '\n');
 // Exercise the real page routing methods with synchronous and delayed tab notifications.
-const methods = source.slice(source.indexOf('  private locateStation('), source.indexOf('  @Builder\n  destinationBuilder'));
+const methods = source.slice(source.indexOf('  private exitCampusMode('), source.indexOf('  private async loadStationConfig(')) +
+  source.slice(source.indexOf('  private locateStation('), source.indexOf('  @Builder\n  destinationBuilder'));
 assert.ok(methods.includes('private onTabChanged('));
 const code = ts.transpileModule(`class NavigationProbe { ${methods} } globalThis.NavigationProbe = NavigationProbe;`, {
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
@@ -23,7 +28,7 @@ const context = {
 vm.runInNewContext(code, context);
 function page() {
   const result = new context.NavigationProbe();
-  Object.assign(result, { activeTab: 0, mapTargetStationId: 0, mapTargetOutletSerial: 0, mapTargetLabel: '', mapTargetRevision: 0, mapJumpPending: false, getUIContext: () => ({}) });
+  Object.assign(result, { mapTapTrigger: new triggerModule.exports.MapTapTrigger(), activeTab: 0, mapTargetStationId: 0, mapTargetOutletSerial: 0, mapTargetLabel: '', mapTargetRevision: 0, mapJumpPending: false, getUIContext: () => ({}) });
   return result;
 }
 let route = page();
@@ -51,7 +56,9 @@ assert.equal(route.mapTargetStationId, 0, 'later manual map entry restores confi
 assert.equal(route.mapTargetLabel, '');
 assert.equal(route.mapTargetOutletSerial, 0, 'manual entry clears the previous socket focus');
 route = page(); notify = index => route.onTabChanged(index);
+route.campusMode = true;
 route.locateStation(56934, 'Target', 8);
+assert.equal(route.campusMode, false, 'explicit socket navigation exits campus overview so its target can be shown');
 assert.equal(route.activeTab, 1);
 assert.equal(route.mapTargetStationId, 56934, 'synchronous controller callbacks also preserve the target');
 route = page(); notify = undefined;

@@ -13,6 +13,8 @@ import { ThemeManager, ThemeColors } from '../theme/ThemeManager';
 export struct MapViewerUI {
   @Prop @Watch('onFocusChanged') isActive: boolean = false;
   @Prop @Watch('onLiveLocationChanged') liveLocationEnabled: boolean = false;
+  @Prop @Watch('onFocusChanged') campusMode: boolean = false;
+  onExitCampusMode: () => void = () => {};
   @Prop @Watch('onFocusChanged') stationIds: number[] = [];
   @Prop targetStationId: number = 0;
   @Prop targetOutletSerial: number = 0;
@@ -80,7 +82,7 @@ export struct MapViewerUI {
   onFocusChanged(): void {
     if (!this.isActive || !this.appeared) { this.stopPulse(); this.stopMyLocation(); return; }
     this.onLiveLocationChanged();
-    const signature = `${this.targetRevision}:${this.targetStationId}:${this.targetOutletSerial}:` +
+    const signature = `${this.campusMode}:${this.targetRevision}:${this.targetStationId}:${this.targetOutletSerial}:` +
       this.stationIds.slice().sort((a: number, b: number) => a - b).join(',');
     if (signature !== this.focusSignature) {
       this.focusSignature = signature;
@@ -199,6 +201,7 @@ export struct MapViewerUI {
   private applyFocus(): void {
     if (!this.isActive || this.containerWidth <= 0 || this.containerHeight <= 0) return;
     this.followMyLocation = false;
+    if (this.campusMode) { this.locatedStationId = 0; this.stopPulse(); this.resetView(); return; }
     const point = CampusMapLocations.findOutlet(this.targetStationId, this.targetOutletSerial) || CampusMapLocations.find(this.targetStationId);
     this.locatedStationId = point ? point.stationId : 0;
     const street = CampusMapLocations.isStreetConfig(this.stationIds);
@@ -242,7 +245,7 @@ export struct MapViewerUI {
           })
           .scale({ x: this.scaleValue, y: this.scaleValue })
           .translate({ x: this.offsetX, y: this.offsetY })
-        MapStatusOverlay({ topOffset: this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds) ? this.focusPanelHeight + 20 : 12, hdsImmersiveEnabled: this.hdsImmersiveEnabled, isActive: this.isActive, stationIds: this.stationIds, transparency: this.mapTransparency,
+        MapStatusOverlay({ campusMode: this.campusMode, topOffset: this.campusMode || this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds) ? this.focusPanelHeight + 20 : 12, hdsImmersiveEnabled: this.hdsImmersiveEnabled, isActive: this.isActive, stationIds: this.stationIds, transparency: this.mapTransparency,
           viewWidth: this.containerWidth, viewHeight: this.containerHeight, imageWidth: this.imageWidth,
           imageHeight: this.imageHeight, pixelRatio: this.renderPixelRatio, zoom: this.scaleValue,
           offsetX: this.offsetX, offsetY: this.offsetY, theme: this.theme })
@@ -331,15 +334,15 @@ export struct MapViewerUI {
         }
       })
 
-      if (this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds)) {
+      if (this.campusMode || this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds)) {
         Row({ space: 8 }) {
-          Text(this.locatedStationId > 0 ? this.targetLabel : '商业街充电区')
+          Text(this.campusMode ? '发疯模式 · 清水河全校' : this.locatedStationId > 0 ? this.targetLabel : '商业街充电区')
             .id('mapFocusLabel').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
             .maxLines(2).layoutWeight(1)
-          Button(this.locatedStationId > 0 ? '找桩' : '查看').id('mapRefocusButton')
+          Button(this.campusMode ? '退出' : this.locatedStationId > 0 ? '找桩' : '查看').id('mapRefocusButton')
             .type(ButtonType.Normal).width(56).height(30).fontSize(11).padding({ left: 4, right: 4 })
             .borderRadius(ShapeTokens.CONTROL).backgroundColor(this.theme.accent).fontColor(this.theme.onAccent)
-            .onClick(() => this.applyFocus())
+            .onClick(() => { if (this.campusMode) this.onExitCampusMode(); else this.applyFocus(); })
         }.id('mapFocusPanel').padding({ left: 12, right: 12, top: 8, bottom: 8 })
           .width(Math.max(240, this.containerWidth - 32)).position({ x: 16, y: 12 }).borderRadius(ShapeTokens.CARD)
           .backgroundColor(FloatingSurface.color(this.theme, this.hdsImmersiveEnabled))
