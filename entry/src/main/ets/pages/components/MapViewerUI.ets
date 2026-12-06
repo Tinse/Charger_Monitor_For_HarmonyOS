@@ -1,8 +1,11 @@
+import { ShapeTokens } from '../theme/ShapeTokens';
+import { FloatingSurface } from '../theme/FloatingSurface';
 // MapViewerUI.ets - 地图查看组件
 import { CampusMapLocations } from '../utils/CampusMapLocations';
 import { MapViewport, MapScreenPoint } from '../utils/MapViewport';
 import { CampusMapProjection } from '../utils/CampusMapProjection';
 import { MapLocationService, MapLocationState } from '../services/MapLocationService';
+import { MapStatusOverlay } from './MapStatusOverlay';
 import { common } from '@kit.AbilityKit';
 import { ThemeManager, ThemeColors } from '../theme/ThemeManager';
 
@@ -30,6 +33,9 @@ export struct MapViewerUI {
     this.liveLocation = state;
     if (this.followMyLocation && state.status === 'tracking' && this.canShowMyLocation()) this.centerMyLocation();
   });
+  @State focusPanelHeight: number = 46;
+  @Prop hdsImmersiveEnabled: boolean = true;
+  @Prop mapTransparency: number = 45;
   @Prop theme: ThemeColors = ThemeManager.getDarkColors();
 
   @State scaleValue: number = 1.0;
@@ -44,7 +50,7 @@ export struct MapViewerUI {
   private pinchCenterRatioX: number = 0.5;
   private pinchCenterRatioY: number = 0.5;
   private minScale: number = 0.5;
-  private maxScale: number = 5.0;
+  private maxScale: number = 10.0;
   // 使用资源的实际比例计算可拖动边界，缩放与手指位移保持一比一。
   private imageWidth: number = 5560;
   private imageHeight: number = 6770;
@@ -236,6 +242,10 @@ export struct MapViewerUI {
           })
           .scale({ x: this.scaleValue, y: this.scaleValue })
           .translate({ x: this.offsetX, y: this.offsetY })
+        MapStatusOverlay({ topOffset: this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds) ? this.focusPanelHeight + 20 : 12, hdsImmersiveEnabled: this.hdsImmersiveEnabled, isActive: this.isActive, stationIds: this.stationIds, transparency: this.mapTransparency,
+          viewWidth: this.containerWidth, viewHeight: this.containerHeight, imageWidth: this.imageWidth,
+          imageHeight: this.imageHeight, pixelRatio: this.renderPixelRatio, zoom: this.scaleValue,
+          offsetX: this.offsetX, offsetY: this.offsetY, theme: this.theme })
         if (this.canShowMyLocation() && this.isActive) {
           Circle().width(this.myAccuracyRadius() * 2).height(this.myAccuracyRadius() * 2)
             .fill(this.liveLocation.status === 'stale' ? '#16808080' : '#180A84FF')
@@ -323,16 +333,18 @@ export struct MapViewerUI {
 
       if (this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds)) {
         Row({ space: 8 }) {
-          Column({ space: 4 }) {
-            Text(this.locatedStationId > 0 ? this.targetLabel : '商业街充电区')
-              .id('mapFocusLabel').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).maxLines(2)
-            Text(this.locatedStationId > 0 ? '闪烁圆点标示充电桩位置' : '点击右侧按钮回到商业街')
-              .fontSize(11).fontColor(this.theme.textSecondary)
-          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-          Button(this.locatedStationId > 0 ? '找桩' : '查看').id('mapRefocusButton').height(40).fontSize(12)
-            .backgroundColor(this.theme.accent).fontColor(this.theme.onAccent).onClick(() => this.applyFocus())
-        }.padding(12).width('90%').position({ x: '5%', y: 12 }).borderRadius(16)
-          .backgroundColor(this.theme.cardBackground)
+          Text(this.locatedStationId > 0 ? this.targetLabel : '商业街充电区')
+            .id('mapFocusLabel').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
+            .maxLines(2).layoutWeight(1)
+          Button(this.locatedStationId > 0 ? '找桩' : '查看').id('mapRefocusButton')
+            .type(ButtonType.Normal).width(56).height(30).fontSize(11).padding({ left: 4, right: 4 })
+            .borderRadius(ShapeTokens.CONTROL).backgroundColor(this.theme.accent).fontColor(this.theme.onAccent)
+            .onClick(() => this.applyFocus())
+        }.id('mapFocusPanel').padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .width(Math.max(240, this.containerWidth - 32)).position({ x: 16, y: 12 }).borderRadius(ShapeTokens.CARD)
+          .backgroundColor(FloatingSurface.color(this.theme, this.hdsImmersiveEnabled))
+          .backgroundBlurStyle(FloatingSurface.blur(this.hdsImmersiveEnabled), { colorMode: FloatingSurface.mode(this.theme) })
+          .onAreaChange((_old: Area, value: Area) => { this.focusPanelHeight = Number(value.height); })
       }
       if (this.liveLocationEnabled) {
         Button() {
@@ -353,7 +365,8 @@ export struct MapViewerUI {
           }.padding(10)
         }.id('mapMyLocation').type(ButtonType.Normal).width(Math.max(180, this.containerWidth - 104))
           .enabled(!this.requestingMyLocation)
-          .borderRadius(14).backgroundColor(this.theme.cardBackground)
+          .borderRadius(ShapeTokens.CARD).backgroundColor(FloatingSurface.color(this.theme, this.hdsImmersiveEnabled))
+          .backgroundBlurStyle(FloatingSurface.blur(this.hdsImmersiveEnabled), { colorMode: FloatingSurface.mode(this.theme) })
           .position({ x: 16, y: Math.max(100, this.containerHeight - 166) })
           .accessibilityText('定位到我的位置，点击开始或重新定位').onClick(() => this.requestMyLocation())
       }
@@ -369,7 +382,7 @@ export struct MapViewerUI {
         .width(44)
         .height(44)
         .backgroundColor(Color.Transparent)
-        .borderRadius(10)
+        .borderRadius(ShapeTokens.CONTROL)
         .enabled(this.scaleValue < this.maxScale)
         .id('mapZoomIn').accessibilityText('放大地图')
         .onClick(() => this.setScale(this.scaleValue + 0.25))
@@ -379,9 +392,9 @@ export struct MapViewerUI {
           .fontSize(12)
           .fontColor(this.theme.infoText)
           .fontWeight(FontWeight.Medium)
-          .padding({ top: 2, bottom: 2 }).backgroundColor(this.theme.infoSurface).borderRadius(8)
+          .padding({ top: 2, bottom: 2 }).backgroundColor(this.theme.infoSurface).borderRadius(ShapeTokens.BADGE)
           .textAlign(TextAlign.Center)
-          .width(44)
+          .width(48)
 
         // Zoom out button
         Button() {
@@ -393,7 +406,7 @@ export struct MapViewerUI {
         .width(44)
         .height(44)
         .backgroundColor(Color.Transparent)
-        .borderRadius(10)
+        .borderRadius(ShapeTokens.CONTROL)
         .enabled(this.scaleValue > this.minScale)
         .id('mapZoomOut').accessibilityText('缩小地图')
         .onClick(() => this.setScale(this.scaleValue - 0.25))
@@ -414,15 +427,16 @@ export struct MapViewerUI {
         .width(44)
         .height(44)
         .backgroundColor(Color.Transparent)
-        .borderRadius(10)
+        .borderRadius(ShapeTokens.CONTROL)
         .id('mapReset').accessibilityText('复位地图')
         .onClick(() => {
           this.resetView();
         })
       }
-      .padding(4)
-      .backgroundColor(this.theme.cardBackground)
-      .borderRadius(16)
+      .id('mapZoomToolbar').padding(4)
+      .backgroundColor(FloatingSurface.color(this.theme, this.hdsImmersiveEnabled))
+          .backgroundBlurStyle(FloatingSurface.blur(this.hdsImmersiveEnabled), { colorMode: FloatingSurface.mode(this.theme) })
+      .borderRadius(ShapeTokens.CARD)
       .shadow({
         radius: 12,
         color: '#1A000000',
@@ -471,7 +485,11 @@ export struct MapViewerUI {
 
   private setScale(scale: number): void {
     this.followMyLocation = false;
+    const previousScale = this.scaleValue;
     this.scaleValue = Math.max(this.minScale, Math.min(this.maxScale, scale));
+    // 工具栏缩放保持当前视口中心，避免放大后目标区域移出屏幕。
+    this.offsetX *= this.scaleValue / previousScale;
+    this.offsetY *= this.scaleValue / previousScale;
     this.pinchValue = this.scaleValue;
     this.clampOffset();
     this.lastOffsetX = this.offsetX;

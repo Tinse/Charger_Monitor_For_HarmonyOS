@@ -1,6 +1,6 @@
 # 充电不愁 · HarmonyOS 7
 
-当前内测发布 **v1.9.3-beta.2**，新增默认关闭的实时定位开关。[下载内测 HAP](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.3-beta.2)。本次直接发布已验证的 HAP，包内 versionName 仍为 `1.9.3-beta.1`、versionCode 为 `1009003`。正式版仍为 [v1.9.2](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.2)。
+当前内测发布 **v1.9.3-beta.3**，新增地图状态色块、1000% 缩放及浮层外观优化。[下载内测 HAP](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.3-beta.3)。本次直接发布已验证的 HAP，包内 versionName 仍为 `1.9.3-beta.1`、versionCode 为 `1009003`。正式版仍为 [v1.9.2](https://github.com/Tinse/Charger_Monitor_For_HarmonyOS/releases/tag/v1.9.2)。
 
 本次更新：在「设置 → 地图」增加「实时定位」开关，默认关闭，保存开启或关闭的选择。已有系统定位授权也不会自动开启；关闭后停止地图的位置与方向监听，隐藏我的位置和精度圈，保留找桩标记及地图操作。读取设置失败时保持关闭并支持重试。
 
@@ -8,13 +8,17 @@
 
 **当前开发基线：HarmonyOS 7，API 26.0.0 Release。编译、目标和最低兼容 API 均为 `26.0.0`，不再支持 HarmonyOS 6 / API 22。**
 
+v1.9.3-beta.3 新增：地图可显示当前配置中商业街与主楼 C 区的插座状态色块。每根双插座桩的色块分为左右两半，按桩号方向分别表示奇数、偶数插座；绿为空闲、红为占用、黄为故障，未确认或过期为灰色。在「设置 → 地图 → 状态色块透明度」调整 0–100%，默认 45%；100% 隐藏色块。地图可见时每 15 秒更新基础状态，提供逐站进度和手动刷新，不查询功率、费用或时长。
+
+v1.9.3-beta.3 界面优化：地图顶部两个提示框改为半透明背景，首框单行时高 46vp，第二框按首框实测高度保持 8vp 间距。地图浮层的薄背景模糊跟随「沉浸光感」开关；Toggle、Slider、菜单和站点信息面板接入原生沉浸材质，先检查系统能力，不支持时回退。应用自定义卡片与弹窗统一为 16vp 圆角、控件 12vp、小徽章 8vp，系统胶囊形状保留。
+
 ## 核心功能
 
 | 页面 | 功能 | 实现入口 |
 | --- | --- | --- |
 | 监控 | 默认查看空闲、占用、故障；点击按钮才查询功率、费用、时长并显示进度。支持搜索、配置顺序及详情排序 | [ChargerMonitorUI.ets](entry/src/main/ets/pages/components/ChargerMonitorUI.ets) |
 | 配置 | 监控页切换配置；配置内按显示名称、原站名或 ID 搜索。默认和自定义配置都支持逐站添加、改别名、替换和移除，默认配置可另存为副本 | [ConfigDetailUI.ets](entry/src/main/ets/pages/components/ConfigDetailUI.ets)、[ConfigStationUI.ets](entry/src/main/ets/pages/components/ConfigStationUI.ets)、[StationPickerUI.ets](entry/src/main/ets/pages/components/StationPickerUI.ets)、[ConfigService.ets](entry/src/main/ets/pages/services/ConfigService.ets) |
-| 地图 | 商业街配置默认放大至商业街；双击已确认空闲插座跳转并闪烁标记所在充电桩；双指缩放、单指拖动和复位（50%～500%） | [MapViewerUI.ets](entry/src/main/ets/pages/components/MapViewerUI.ets) |
+| 地图 | 商业街配置默认放大至商业街；双击已确认空闲插座跳转并闪烁标记所在充电桩；双指缩放、单指拖动和复位（50%～1000%） | [MapViewerUI.ets](entry/src/main/ets/pages/components/MapViewerUI.ets) |
 | 外观 | 跟随系统 / 深色 / 浅色，主题设置保存在本地；底部 HDS 浮动导航栏，支持切换沉浸材质效果 | [Index.ets](entry/src/main/ets/pages/Index.ets)、[ThemeManager.ets](entry/src/main/ets/pages/theme/ThemeManager.ets) |
 
 ### 当前源码中的站点管理
@@ -199,7 +203,7 @@ devecocli log --device $deviceName --bundle-name com.example.uestc_charger_monit
 - `compileSdkVersion`、`targetSdkVersion`、`compatibleSdkVersion` 均设为 `26.0.0`，`modelVersion` 同步为 `26.0.0`。
 - 使用 `@kit.NetworkKit`、`@kit.ArkData`、`@kit.ArkUI` 等 Kit 入口；偏好存储使用显式注入的 Context。
 - 弹窗通过 `UIContext.getPromptAction()` 调用，地图复位动画通过 `UIContext.animateTo()` 调用。
-- HDS 沉浸材质只用于底部 TabBar 的有效区域；移除了低版本底栏分支。
+- HDS 沉浸材质用于底部 TabBar 的有效区域；当前工作区另为 Toggle、Slider、菜单和站点信息面板接入能力检测后的原生材质，地图自定义浮层使用薄背景模糊。不支持原生材质时回退；移除了低版本底栏分支。
 - 地图工具栏和保存按钮避让浮动底栏，复位操作不再被页签触摸区域遮挡。
 - 搜索栏和分段控件使用 V2 `@Event` 声明对外事件，避免把普通或 `private` 字段当成受管理的事件接口。
 - 清理空备份扩展、空测试模板与未引用组件，将过期架构说明和优化清单合并到本 README；`oh_modules`、构建产物、IDE 文件和本机路径不再作为源码维护。

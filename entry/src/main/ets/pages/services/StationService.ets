@@ -154,7 +154,7 @@ export class StationService {
 
   static async fetchStationsForConfig(stationConfig: Record<string, number>,
     onProgress?: (progress: StationLoadProgress) => void, forceNetwork: boolean = false,
-    shouldContinue?: () => boolean): Promise<StationLoadResult> {
+    shouldContinue?: () => boolean, manualRetry: boolean = forceNetwork): Promise<StationLoadResult> {
     const epoch = StationService.cacheEpoch;
     const canContinue = (): boolean => epoch === StationService.cacheEpoch && (!shouldContinue || shouldContinue());
     const names = Object.keys(stationConfig);
@@ -211,7 +211,7 @@ export class StationService {
         const name = names[index];
         const id = stationConfig[name];
         let station: StationData | null = null;
-        const reading = await StationService.loadStation(id, name, epoch, initialCache[index], canContinue, forceNetwork);
+        const reading = await StationService.loadStation(id, name, epoch, initialCache[index], canContinue, manualRetry);
         if (reading) station = { id, name, outlets: reading.data.outlets };
         finish(index, station, reading?.fetchedAt, reading?.fromCache ?? false, reading?.generation);
       }

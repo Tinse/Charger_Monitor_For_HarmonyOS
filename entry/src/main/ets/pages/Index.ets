@@ -2,6 +2,7 @@
 import { ChargerConfig } from './ChargerModels';
 import { ConfigService } from './services/ConfigService';
 import { StationService } from './services/StationService';
+import { MapOverlaySettings } from './services/MapOverlaySettings';
 import { MapLocationSettings } from './services/MapLocationSettings';
 import { NetworkState } from './services/NetworkState';
 import { ThemeManager, ThemeMode, ThemeColors } from './theme/ThemeManager';
@@ -128,6 +129,36 @@ struct MainApp {
     }
   }
 
+  @State mapTransparency: number = 45;
+  @State mapOverlayBusy: boolean = true;
+  @State mapOverlayReadError: boolean = false;
+  @State mapOverlayRevision: number = 0;
+  private overlayVersion: number = 0;
+  private async loadMapOverlay(): Promise<void> {
+    const version = ++this.overlayVersion;
+    this.mapOverlayBusy = true;
+    this.mapOverlayReadError = false;
+    try {
+      const value = await MapOverlaySettings.load(this.getUIContext().getHostContext() as common.UIAbilityContext);
+      if (version === this.overlayVersion) this.mapTransparency = value;
+    } catch (_) { if (version === this.overlayVersion) this.mapOverlayReadError = true; }
+    finally { if (version === this.overlayVersion) this.mapOverlayBusy = false; }
+  }
+  private async saveMapOverlay(value: number): Promise<void> {
+    if (this.mapOverlayBusy || this.mapOverlayReadError) return;
+    const version = ++this.overlayVersion;
+    this.mapOverlayBusy = true;
+    try {
+      const normalized = MapOverlaySettings.normalize(value);
+      await MapOverlaySettings.save(this.getUIContext().getHostContext() as common.UIAbilityContext, normalized, this.mapTransparency);
+      if (version === this.overlayVersion) this.mapTransparency = normalized;
+    } catch (_) {
+      if (version === this.overlayVersion) ErrorHandler.showToast(this.getUIContext(), '透明度保存失败，请重试');
+    } finally {
+      if (version === this.overlayVersion) { this.mapOverlayBusy = false; this.mapOverlayRevision++; }
+    }
+  }
+
   // 系统深色模式变化回调
   onSystemDarkModeChange(): void {
     this.updateThemeColors();
@@ -196,12 +227,14 @@ struct MainApp {
     this.loadStationConfig();
     this.initTheme();
     this.loadLocationSettings();
+    this.loadMapOverlay();
   }
 
   aboutToDisappear() {
     this.network.stop();
     this.configReadVersion++;
     this.locationSettingsVersion++;
+    this.overlayVersion++;
     ConfigService.removeListener(this.configListener);
   }
 
@@ -261,7 +294,7 @@ struct MainApp {
     TabContent() {
       if (this.configReady) {
         ChargerMonitorUI({
-          stationConfig: this.stationConfig,
+          stationConfig: this.stationConfig, hdsImmersiveEnabled: this.hdsImmersiveEnabled,
           configRevision: this.configRevision,
           networkOnline: this.networkOnline,
           networkRevision: this.networkRevision,
@@ -291,6 +324,7 @@ struct MainApp {
     TabContent() {
       MapViewerUI({ theme: this.theme, isActive: this.foreground && this.activeTab === 1 && this.tabsVisible,
         liveLocationEnabled: this.liveLocationEnabled,
+        mapTransparency: this.mapTransparency, hdsImmersiveEnabled: this.hdsImmersiveEnabled,
         stationIds: Object.values(this.stationConfig), targetStationId: this.mapTargetStationId,
         targetLabel: this.mapTargetLabel, targetOutletSerial: this.mapTargetOutletSerial, targetRevision: this.mapTargetRevision })
     }
@@ -307,6 +341,10 @@ struct MainApp {
         themeMode: this.themeMode,
         hdsImmersiveEnabled: this.hdsImmersiveEnabled,
         appearanceBusy: this.appearanceBusy,
+        mapTransparency: this.mapTransparency, mapOverlayBusy: this.mapOverlayBusy,
+        mapOverlayReadError: this.mapOverlayReadError, mapOverlayRevision: this.mapOverlayRevision,
+        onMapTransparencyChange: (value: number) => { this.saveMapOverlay(value); },
+        onRetryMapOverlay: () => { this.loadMapOverlay(); },
         liveLocationEnabled: this.liveLocationEnabled,
         locationSettingsBusy: this.locationSettingsBusy,
         locationSettingsReadError: this.locationSettingsReadError,

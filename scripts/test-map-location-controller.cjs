@@ -9,7 +9,7 @@ const ts = require(path.join(studio, 'sdk/default/openharmony/ets/build-tools/et
 const filename = path.join(__dirname, '../entry/src/main/ets/pages/Index.ets');
 const source = fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n');
 const firstMethod = source.indexOf('  private async loadLocationSettings(');
-const endMethods = source.indexOf('  // 系统深色模式变化回调', firstMethod);
+const endMethods = source.indexOf('  @State mapTransparency:', firstMethod);
 assert.ok(firstMethod > 0 && endMethods > firstMethod, 'locate actual location controller methods');
 const methods = source.slice(firstMethod, endMethods);
 assert.ok(methods.includes('private async setLiveLocationEnabled('));
@@ -211,6 +211,7 @@ function switchRevisionKeys() {
   let created = 0, currentKey;
   const sandbox = {
     ToggleType: { Switch: 'switch' },
+    SystemMaterials: { control: () => undefined },
     ForEach(values, build, keyOf) {
       const nextKeys = new Set();
       for (const value of values) {
@@ -224,7 +225,7 @@ function switchRevisionKeys() {
       const node = { isOn: options.isOn, instance: ++created };
       nodes.set(currentKey, node);
       const chain = {};
-      for (const method of ['id', 'accessibilityText', 'responseRegion', 'enabled', 'selectedColor', 'onChange']) {
+      for (const method of ['systemMaterial', 'id', 'accessibilityText', 'responseRegion', 'enabled', 'selectedColor', 'onChange']) {
         chain[method] = () => chain;
       }
       return chain;

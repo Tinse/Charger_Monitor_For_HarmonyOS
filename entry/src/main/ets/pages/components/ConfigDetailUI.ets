@@ -1,3 +1,4 @@
+import { ShapeTokens } from '../theme/ShapeTokens';
 import { ChargerConfig } from '../ChargerModels';
 import { PresetConfigs } from '../PresetConfigs';
 import { ConfigService } from '../services/ConfigService';
@@ -211,7 +212,7 @@ export struct ConfigDetailUI {
           Text(`ID ${row.id}`).fontSize(12).fontColor(this.theme.textSecondary)
           if (row.paused) {
             Text('已暂停').fontSize(12).fontColor(this.theme.warningText).backgroundColor(this.theme.warningSurface)
-              .padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(8)
+              .padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(ShapeTokens.BADGE)
           }
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -232,7 +233,7 @@ export struct ConfigDetailUI {
           .onClick(() => { if (this.config && !this.editingName && !this.busy) this.onOpenStation(this.config, row.id); })
       }
     }.width('100%').constraintSize({ minHeight: 64 }).padding({ left: 16, right: 16, top: 12, bottom: 12 })
-      .backgroundColor(this.theme.cardBackground).borderRadius(16)
+      .backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
       .enabled(!this.busy && !this.editingName)
 
   }

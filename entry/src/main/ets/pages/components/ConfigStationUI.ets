@@ -1,3 +1,4 @@
+import { ShapeTokens } from '../theme/ShapeTokens';
 import { ChargerConfig } from '../ChargerModels';
 import { ConfigService } from '../services/ConfigService';
 import { ThemeManager, ThemeColors } from '../theme/ThemeManager';
@@ -166,7 +167,7 @@ export struct ConfigStationUI {
             }
             Text(`站点 ID · ${this.stationId}`).fontSize(12).fontColor(this.theme.textSecondary)
           }.alignItems(HorizontalAlign.Start).width('100%').padding(16)
-            .backgroundColor(this.theme.cardBackground).borderRadius(16)
+            .backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
           Column({ space: 10 }) {
             Text('配置内显示名').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
             TextInput({ placeholder: this.originalName, text: this.draftAlias }).id('stationAliasInput')
@@ -192,7 +193,7 @@ export struct ConfigStationUI {
                 .enabled(!this.busy && this.dirty).onClick(() => this.saveAlias())
             }.width('100%').justifyContent(FlexAlign.End)
           }.alignItems(HorizontalAlign.Start).width('100%').padding(16)
-            .backgroundColor(this.theme.cardBackground).borderRadius(16)
+            .backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
           if (this.dirty) {
             Text('请先保存或取消修改，再调整顺序、替换或移除。').fontSize(12).fontColor(this.theme.textSecondary)
           }

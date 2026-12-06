@@ -94,4 +94,16 @@ assert.equal(Math.round(locations.findOutlet(74677, 4).y * 6770), 4204);
 assert.ok(locations.findOutlet(74746, 1).x > locations.findOutlet(74746, 3).x, 'main C station 2 pole 1 is in the separate lower-right segment');
 assert.ok(locations.findOutlet(51641, 3).y - locations.findOutlet(51641, 5).y > 80 / 6770, 'street station 5 preserves the physical gap between its two segments');
 
+// Independent white-glyph centers measured on the original image, not extrapolated row spacing.
+for (const [id, expected] of [[164998, [[2196,1401],[2231,1414],[2265,1427],[2299,1440]]],
+  [165000, [[2176,1453],[2211,1466],[2245,1479],[2278,1492]]]]) {
+  expected.forEach(([x,y], index) => {
+    for (const serial of [index*2+1,index*2+2]) {
+      const point=locations.findOutlet(id,serial);
+      assert.equal(Math.round(point.x*5560),x);
+      assert.equal(Math.round(point.y*6770),y);
+    }
+  });
+}
+
 console.log('PASS map locations: all 22 default stations, distinct normalized points, unknown-ID fallback, ID-based street subsets/copies and mixed/empty rejection; all 176 outlet-to-pole mappings and split-row anchors');

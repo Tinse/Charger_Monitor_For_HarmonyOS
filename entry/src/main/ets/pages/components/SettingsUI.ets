@@ -1,3 +1,5 @@
+import { SystemMaterials } from '../theme/SystemMaterials';
+import { ShapeTokens } from '../theme/ShapeTokens';
 import { ChargerConfig } from '../ChargerModels';
 import { PresetConfigs } from '../PresetConfigs';
 import { ConfigService } from '../services/ConfigService';
@@ -25,6 +27,15 @@ export struct SettingsUI {
   @Event onImmersiveChange: (enabled: boolean) => void = () => {};
   @Event onLiveLocationChange: (enabled: boolean) => void = () => {};
   @Event onRetryLocationSettings: () => void = () => {};
+  @Param mapTransparency: number = 45;
+  @Param mapOverlayBusy: boolean = true;
+  @Param mapOverlayReadError: boolean = false;
+  @Param mapOverlayRevision: number = 0;
+  @Event onMapTransparencyChange: (value: number) => void = () => {};
+  @Event onRetryMapOverlay: () => void = () => {};
+  @Local transparencyDraft: number = 45;
+  @Monitor('mapTransparency', 'mapOverlayRevision')
+  onMapTransparencyUpdated() { this.transparencyDraft = this.mapTransparency; }
   @Local configs: ChargerConfig[] = [];
   @Local restoring: boolean = false;
   @Local query: string = '';
@@ -33,7 +44,7 @@ export struct SettingsUI {
   @Local configReadError: boolean = false;
   private configReadVersion: number = 0;
 
-  aboutToAppear() { this.loadConfigs(); }
+  aboutToAppear() { this.loadConfigs(); this.transparencyDraft = this.mapTransparency; }
   @Monitor('isActive', 'revision')
   onVisibilityChange() { if (this.isActive) this.loadConfigs(); }
 
@@ -110,11 +121,11 @@ export struct SettingsUI {
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (config.id === this.currentId) {
         Text('监控中').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.theme.infoText)
-          .padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(8).backgroundColor(this.theme.infoSurface)
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(ShapeTokens.BADGE).backgroundColor(this.theme.infoSurface)
       }
       SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.theme.textSecondary])
     }.padding(16).width('100%').constraintSize({ minHeight: 64 })
-      .backgroundColor(this.theme.cardBackground).borderRadius(16)
+      .backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
       .onClick(() => this.onOpen(config.id))
   }
 
@@ -164,7 +175,7 @@ export struct SettingsUI {
             Text('增加配置').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.theme.accent).layoutWeight(1)
             SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.theme.textSecondary])
           }.width('100%').padding(16)
-        }.width('100%').constraintSize({ minHeight: 52 }).type(ButtonType.Normal).borderRadius(16)
+        }.width('100%').constraintSize({ minHeight: 52 }).type(ButtonType.Normal).borderRadius(ShapeTokens.CARD)
           .backgroundColor(this.theme.cardBackground).onClick(() => this.onAdd())
         Text('地图').width('100%').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).margin({ top: 4 })
         Column({ space: 12 }) {
@@ -175,6 +186,7 @@ export struct SettingsUI {
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             ForEach([this.locationSettingsRevision], (_revision: number) => {
               Toggle({ type: ToggleType.Switch, isOn: this.liveLocationEnabled })
+                .systemMaterial(SystemMaterials.control(this.hdsImmersiveEnabled))
                 .id('liveLocationToggle').accessibilityText('实时定位')
                 .responseRegion({ x: 0, y: -5, width: '100%', height: 42 })
                 .enabled(!this.locationSettingsBusy && !this.locationSettingsReadError)
@@ -190,7 +202,31 @@ export struct SettingsUI {
                 .onClick(() => this.onRetryLocationSettings())
             }.width('100%')
           }
-        }.padding(16).backgroundColor(this.theme.cardBackground).borderRadius(16)
+        }.padding(16).backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
+        Column({ space: 8 }) {
+          Row() {
+            Text('状态色块透明度').fontSize(15).fontColor(this.theme.textPrimary).layoutWeight(1)
+            Text(`${Math.round(this.transparencyDraft)}%`).id('mapTransparencyValue').fontSize(13).fontColor(this.theme.accent)
+          }.width('100%')
+          Text('商业街与主楼C区 · 数值越高越透明').fontSize(12).fontColor(this.theme.textSecondary).width('100%')
+          ForEach([this.mapOverlayRevision], (_revision: number) => {
+            Slider({ value: this.transparencyDraft, min: 0, max: 100, step: 5 })
+              .systemMaterial(SystemMaterials.control(this.hdsImmersiveEnabled))
+              .id('mapTransparencySlider').selectedColor(this.theme.accent)
+              .enabled(!this.mapOverlayBusy && !this.mapOverlayReadError)
+              .onChange((value: number, mode: SliderChangeMode) => {
+                this.transparencyDraft = value;
+                if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) this.onMapTransparencyChange(value);
+              })
+          }, (revision: number) => String(revision))
+          Row() {
+            Text('0% 不透明').fontSize(10).fontColor(this.theme.textSecondary).layoutWeight(1)
+            Text('100% 隐藏色块').fontSize(10).fontColor(this.theme.textSecondary)
+          }.width('100%')
+          if (this.mapOverlayReadError) {
+            Button('重新读取透明度').fontSize(12).onClick(() => this.onRetryMapOverlay())
+          }
+        }.padding(16).width('100%').borderRadius(ShapeTokens.CARD).backgroundColor(this.theme.cardBackground)
         Text('外观').width('100%').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).margin({ top: 4 })
         Column({ space: 16 }) {
           Text('主题模式').fontSize(15).fontColor(this.theme.textPrimary).width('100%')
@@ -203,13 +239,14 @@ export struct SettingsUI {
           Row() {
             Column({ space: 5 }) {
               Text('沉浸光感').fontSize(15).fontColor(this.theme.textPrimary)
-              Text('柔和通透的底部导航').fontSize(12).fontColor(this.theme.textSecondary)
+              Text('导航、地图浮层与系统面板').fontSize(12).fontColor(this.theme.textSecondary)
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Toggle({ type: ToggleType.Switch, isOn: this.hdsImmersiveEnabled })
-              .responseRegion({ x: 0, y: -5, width: '100%', height: 42 }).accessibilityText('沉浸光感').enabled(!this.appearanceBusy)
+              .systemMaterial(SystemMaterials.control(this.hdsImmersiveEnabled))
+              .responseRegion({ x: 0, y: -5, width: '100%', height: 42 }).id('immersiveToggle').accessibilityText('沉浸光感').enabled(!this.appearanceBusy)
               .selectedColor(this.theme.accent).onChange((enabled: boolean) => this.onImmersiveChange(enabled))
           }.width('100%')
-        }.padding(16).backgroundColor(this.theme.cardBackground).borderRadius(16)
+        }.padding(16).backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
       }.padding({ left: 16, right: 16, bottom: 4 }).width('100%')
     }.layoutWeight(1).width('100%').clip(true).scrollBar(BarState.Off)
   }

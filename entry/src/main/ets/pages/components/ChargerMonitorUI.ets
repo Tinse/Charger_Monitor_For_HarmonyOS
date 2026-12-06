@@ -1,4 +1,6 @@
+import { SystemMaterials } from '../theme/SystemMaterials';
 // 基础状态与用户主动查询的占用详情分层，滚动、筛选和排序均不发网络请求。
+import { ShapeTokens } from '../theme/ShapeTokens';
 import { ChargerConfig, ConfigStationMember, OutletStatus, SORT_MODE } from '../ChargerModels';
 import { StationLoadProgress, StationService, StationSnapshot, OutletLoadProgress } from '../services/StationService';
 import { MonitorDetail, MonitorModel, MonitorOutletRow, MonitorStationRow, MonitorStats, MonitorTarget } from '../utils/MonitorModel';
@@ -16,6 +18,7 @@ export struct ChargerMonitorUI {
   @Param configRevision: number = 0;
   @Param networkOnline: boolean = true;
   @Param networkRevision: number = 0;
+  @Param hdsImmersiveEnabled: boolean = true;
   @Param theme: ThemeColors = ThemeManager.getDarkColors();
   @Event onManageConfig: (id: string) => void = () => {};
   @Event onLocateStation: (stationId: number, label: string, serial: number) => void = () => {};
@@ -576,7 +579,7 @@ export struct ChargerMonitorUI {
           Button('重新读取').height(40).fontSize(12).onClick(() => this.loadConfigs())
         }.width('100%')
       }
-    }.width('100%').padding({ left: 12, right: 12, top: 6, bottom: 10 }).backgroundColor(this.theme.cardBackground).borderRadius(16)
+    }.width('100%').padding({ left: 12, right: 12, top: 6, bottom: 10 }).backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
   }
 
   @Builder
@@ -587,7 +590,7 @@ export struct ChargerMonitorUI {
       Scroll() {
         this.progressDialog()
       }.width('90%').constraintSize({ maxWidth: 360, maxHeight: '85%' })
-        .backgroundColor(this.theme.cardBackground).borderRadius(24).scrollBar(BarState.Auto)
+        .backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.DIALOG).scrollBar(BarState.Auto)
     }.width('100%').height('100%')
   }
 
@@ -665,14 +668,14 @@ export struct ChargerMonitorUI {
               this.configurationChips()
               Row({ space: 6 }) {
                 TextInput({ placeholder: '搜索站点', text: this.searchInputText }).id('monitorSearchInput')
-                  .layoutWeight(1).height(40).fontSize(13).borderRadius(10).fontColor(this.theme.textPrimary).backgroundColor(this.theme.secondaryBackground)
+                  .layoutWeight(1).height(40).fontSize(13).borderRadius(ShapeTokens.CONTROL).fontColor(this.theme.textPrimary).backgroundColor(this.theme.secondaryBackground)
                   .placeholderColor(this.theme.textSecondary).onChange((value: string) => this.onSearchInput(value))
                   .accessibilityText('搜索别名、原站名、备注或站点ID')
                   .onSubmit(() => { if (this.searchTimer !== -1) clearTimeout(this.searchTimer); this.searchText = this.searchInputText; })
                 Button() { SymbolGlyph($r('sys.symbol.sort')).fontSize(18).fontColor([this.theme.textSecondary]) }
-                  .id('monitorSortButton').width(40).height(40).type(ButtonType.Normal).borderRadius(10).backgroundColor(this.theme.secondaryBackground)
+                  .id('monitorSortButton').width(40).height(40).type(ButtonType.Normal).borderRadius(ShapeTokens.CONTROL).backgroundColor(this.theme.secondaryBackground)
                   .accessibilityText(`排序：${this.sortLabel(this.sortMode)}`)
-                  .bindMenu(this.showSortMenu, this.sortMenu(), { placement: Placement.BottomRight, onDisappear: () => { this.showSortMenu = false; } })
+                  .bindMenu(this.showSortMenu, this.sortMenu(), { systemMaterial: SystemMaterials.overlay(this.hdsImmersiveEnabled), placement: Placement.BottomRight, onDisappear: () => { this.showSortMenu = false; } })
                   .onClick(() => { this.showSortMenu = !this.showSortMenu; })
               }.width('100%')
               if (this.stats.active > 0) {
@@ -712,7 +715,7 @@ export struct ChargerMonitorUI {
           }
           Repeat<MonitorStationRow>(this.filteredRows).each((row: RepeatItem<MonitorStationRow>) => {
             ListItem() {
-              MonitorStationCardUI({ row: row.item, theme: this.theme, now: this.now, isFetching: this.isFetching,
+              MonitorStationCardUI({ row: row.item, theme: this.theme, hdsImmersiveEnabled: this.hdsImmersiveEnabled, now: this.now, isFetching: this.isFetching,
                 networkOnline: this.networkOnline, refreshCooldown: this.refreshCooldown,
                 onRetry: (id: number) => { this.manualRefresh('station', [id]); },
                 onInfo: (id: number) => { this.openStationInfo(id); },
@@ -726,7 +729,7 @@ export struct ChargerMonitorUI {
       }.width('100%').layoutWeight(1).pullToRefresh(true).onRefreshing(() => this.manualRefresh('pull'))
         .bindContentCover($$this.showProgressDialog, this.progressOverlay(), { modalTransition: ModalTransition.NONE, backgroundColor: Color.Transparent })
     }.width('100%').height('100%').backgroundColor(this.theme.background)
-      .bindSheet($$this.showStationInfo, this.stationInfo(), { height: SheetSize.MEDIUM, showClose: true, dragBar: true, backgroundColor: this.theme.cardBackground })
+      .bindSheet($$this.showStationInfo, this.stationInfo(), { height: SheetSize.MEDIUM, showClose: true, dragBar: true, systemMaterial: SystemMaterials.overlay(this.hdsImmersiveEnabled), backgroundColor: SystemMaterials.enabled(this.hdsImmersiveEnabled) ? undefined : this.theme.cardBackground })
   }
 }
 
@@ -735,6 +738,7 @@ export struct ChargerMonitorUI {
 struct MonitorStationCardUI {
   @Param row: MonitorStationRow = { id: 0, name: '', originalName: '', note: '', order: 0,
     paused: false, pending: false, failed: false, missing: false, confirmed: false, fromDisk: false, outlets: [], renderKey: '' };
+  @Param hdsImmersiveEnabled: boolean = true;
   @Param theme: ThemeColors = ThemeManager.getDarkColors();
   @Param now: number = Date.now();
   @Param isFetching: boolean = false;
@@ -797,13 +801,13 @@ struct MonitorStationCardUI {
         if (MonitorPresentation.badges(outlet).length > 0) {
           ForEach(MonitorPresentation.badges(outlet), (badge: MonitorBadge) => {
             Text(badge.text).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.badgeText(badge.tone)).backgroundColor(this.badgeSurface(badge.tone))
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(6).margin({ left: 4, top: 1, bottom: 1 })
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(ShapeTokens.BADGE).margin({ left: 4, top: 1, bottom: 1 })
           }, (badge: MonitorBadge) => badge.tone + badge.text)
         } else {
           Text(MonitorPresentation.outletStatus(outlet, this.row.confirmed)).fontSize(12)
             .fontColor(outlet.status === OutletStatus.FREE && this.row.confirmed ? '#ffffff' : outlet.detailState === 'failed' ? this.theme.warningText : this.theme.textSecondary)
             .backgroundColor(outlet.status === OutletStatus.FREE && this.row.confirmed ? this.theme.success : Color.Transparent)
-            .padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(6)
+            .padding({ left: 8, right: 8, top: 2, bottom: 2 }).borderRadius(ShapeTokens.BADGE)
         }
       }.layoutWeight(1)
     }.id(`outlet-${this.row.id}-${outlet.serial}`).width('100%').constraintSize({ minHeight: 30 }).padding({ left: 12, right: 12, top: 3, bottom: 3 })
@@ -820,7 +824,7 @@ struct MonitorStationCardUI {
           Circle({ width: 6, height: 6 }).foregroundColor(!this.row.confirmed ? this.theme.textTertiary : (this.row.freeCount ?? 0) > 0 ? this.theme.success : this.theme.error)
           Text(this.row.confirmed ? `${this.row.freeCount}/${this.row.outlets.length}` : '—/—').fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(!this.row.confirmed ? this.theme.textSecondary : (this.row.freeCount ?? 0) > 0 ? this.theme.successText : this.theme.errorText)
-        }.padding({ left: 7, right: 7, top: 3, bottom: 3 }).borderRadius(8)
+        }.padding({ left: 7, right: 7, top: 3, bottom: 3 }).borderRadius(ShapeTokens.BADGE)
           .backgroundColor(!this.row.confirmed ? this.theme.secondaryBackground : (this.row.freeCount ?? 0) > 0 ? this.theme.successSurface : this.theme.errorSurface)
           .accessibilityText(this.row.confirmed ? `空闲 ${this.row.freeCount} 个，共 ${this.row.outlets.length} 个插座` : '当前插座数未确认')
         if (this.row.failed || this.row.missing) {
@@ -831,7 +835,7 @@ struct MonitorStationCardUI {
         Button() { Text('⋯').fontSize(24).fontColor(this.theme.textSecondary) }
           .id(`stationMore-${this.row.id}`).type(ButtonType.Normal).width(40).height(40).backgroundColor(Color.Transparent)
           .accessibilityText(`${this.row.name}，更多操作`).onClick(() => this.showMore())
-          .bindMenu(this.showMenu, this.moreMenu(), { placement: Placement.BottomRight, onDisappear: () => { this.showMenu = false; } })
+          .bindMenu(this.showMenu, this.moreMenu(), { systemMaterial: SystemMaterials.overlay(this.hdsImmersiveEnabled), placement: Placement.BottomRight, onDisappear: () => { this.showMenu = false; } })
       }.width('100%').padding({ left: 12, right: 4, top: 6 })
       Text(MonitorPresentation.rowCaption(this.row)).fontSize(12).fontColor(this.theme.textSecondary).width('100%').padding({ left: 12, right: 12, bottom: 6 })
       if (MonitorPresentation.detailCaption(this.row)) Text(MonitorPresentation.detailCaption(this.row)).fontSize(11).fontColor(this.theme.textSecondary).width('100%').padding({ left: 12, right: 12, bottom: 6 })
@@ -844,6 +848,6 @@ struct MonitorStationCardUI {
         Divider().color(this.theme.border).margin({ left: 12, right: 12, bottom: 3 })
         ForEach(this.row.outlets, (outlet: MonitorOutletRow) => { this.outletRow(outlet) }, (outlet: MonitorOutletRow) => outlet.renderKey)
       }
-    }.id(`stationCard-${this.row.id}`).width('100%').padding({ bottom: 6 }).backgroundColor(this.theme.cardBackground).borderRadius(16)
+    }.id(`stationCard-${this.row.id}`).width('100%').padding({ bottom: 6 }).backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
   }
 }

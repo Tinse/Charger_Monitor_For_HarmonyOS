@@ -1,4 +1,5 @@
 // SegmentedControl.ets - 分段控件组件
+import { ShapeTokens } from '../theme/ShapeTokens';
 import { ThemeColors } from '../theme/ThemeManager';
 
 interface SegmentItem {
@@ -24,14 +25,14 @@ export struct SegmentedControl {
           .layoutWeight(1)
           .padding({ top: 8, bottom: 8 })
           .backgroundColor(this.selectedIndex === index ? this.theme.infoSurface : Color.Transparent)
-          .borderRadius(8)
+          .borderRadius(ShapeTokens.BADGE)
           .onClick(() => {
             this.onChangeCallback(index, segment.value);
           })
       }, (segment: SegmentItem) => segment.value.toString())
     }
     .backgroundColor(this.theme.background)
-    .borderRadius(10)
+    .borderRadius(ShapeTokens.CONTROL)
     .padding(2)
     .width('100%')
   }

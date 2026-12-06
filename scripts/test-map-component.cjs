@@ -267,13 +267,13 @@ function geometry(component, label) {
 // Off-screen results are intentional: an off-screen marker is clipped, never pinned to an edge.
 const views = [
   { width: 360, height: 600, main: [[.5,165.852517986,326.513663220],[1,151.705035971,353.027326440],
-    [3.2,89.456115108,469.687444609],[5,38.525179856,565.136632201]],
+    [3.2,89.456115108,469.687444609],[5,38.525179856,565.136632201],[10,-102.949640288,830.273264402]],
     street: [[.5,173.428057554,221.851058592],[1,166.856115108,143.702117184],
-      [3.2,137.939568345,-200.153225012],[5,114.280575540,-481.489414082]] },
+      [3.2,137.939568345,-200.153225012],[5,114.280575540,-481.489414082],[10,48.561151080,-1262.978828164]] },
   { width: 600, height: 360, main: [[.5,288.380725420,201.775480059],[1,276.761450839,223.550960118],
-    [3.2,225.636642686,319.363072378],[5,183.807254197,397.754800591]],
+    [3.2,225.636642686,319.363072378],[5,183.807254197,397.754800591],[10,67.614508394,615.509601182]],
     street: [[.5,294.602488010,115.816838996],[1,289.204976019,51.633677991],
-      [3.2,265.455923261,-230.772230428],[5,246.024880096,-461.831610044]] }
+      [3.2,265.455923261,-230.772230428],[5,246.024880096,-461.831610044],[10,192.049760192,-1103.663220088]] }
 ];
 const poles = [
   { name: 'main', id: 74677, serial: 4, latitude: 30.749604952, longitude: 103.926852465 },
@@ -355,6 +355,17 @@ for (const view of views) {
   near(overlapping.x, enlarged.x, 'parallel pan cannot apply the pinch translation twice');
   near(overlapping.y, enlarged.y, 'parallel pan cannot move the icon off the pinched image point');
   component.simulatePanEnd({}); component.simulatePinchEnd({});
+  component.simulatePinchStart({ pinchCenterX: enlarged.x, pinchCenterY: enlarged.y });
+  component.simulatePinchUpdate({ scale: 2, pinchCenterX: enlarged.x + 13, pinchCenterY: enlarged.y - 11 });
+  const maxZoom = geometry(component, 'real pinch to 1000%');
+  near(component.scaleValue,10,'real pinch reaches 1000%');
+  near(maxZoom.x,enlarged.x+13,'1000% keeps moving pinch center x');
+  near(maxZoom.y,enlarged.y-11,'1000% keeps moving pinch center y');
+  near(maxZoom.radius/enlarged.radius,2,'1000% doubles the actual meter circle from 500%');
+  component.simulatePinchUpdate({ scale: 9, pinchCenterX: enlarged.x + 13, pinchCenterY: enlarged.y - 11 });
+  near(component.scaleValue,10,'pinch stops at the 1000% upper bound');
+  near(component.myLocationPosition().x,maxZoom.x,'over-limit pinch cannot move markers relative to the image');
+  component.simulatePinchEnd({});
   for (const scale of [1, .5]) {
     const point = component.myLocationPosition();
     component.simulatePinchStart({ pinchCenterX: point.x, pinchCenterY: point.y });
@@ -380,6 +391,30 @@ for (const view of views) {
   component.aboutToDisappear();
 }
 assert.equal(timers.size, 0, 'all geometry fixtures clean up their pulse timers');
+// Toolbar zoom keeps a focused pole at the same viewport center when boundaries permit.
+const zoomProbe = componentAt(poles[0], 360, 600);
+const focusBeforeZoom = zoomProbe.markerPosition();
+zoomProbe.setScale(3.2);
+near(zoomProbe.markerPosition().x, focusBeforeZoom.x, 'toolbar zoom preserves focused x');
+near(zoomProbe.markerPosition().y, focusBeforeZoom.y, 'toolbar zoom preserves focused y');
+zoomProbe.setScale(5);
+near(zoomProbe.markerPosition().x, focusBeforeZoom.x, 'zoom back preserves focused x');
+near(zoomProbe.markerPosition().y, focusBeforeZoom.y, 'zoom back preserves focused y');
+zoomProbe.setScale(99);
+assert.equal(zoomProbe.maxScale,10,'toolbar maximum is 1000%');
+assert.equal(zoomProbe.scaleValue,10,'toolbar clamps oversized zoom to 1000%');
+near(zoomProbe.markerPosition().x,focusBeforeZoom.x,'1000% toolbar preserves focused x');
+near(zoomProbe.markerPosition().y,focusBeforeZoom.y,'1000% toolbar preserves focused y');
+for (const direction of [1,-1]) {
+  zoomProbe.simulatePanStart({});
+  zoomProbe.simulatePanUpdate({offsetX:direction*100000,offsetY:direction*100000});
+  zoomProbe.simulatePanEnd({});
+  near(zoomProbe.offsetX,direction*(zoomProbe.getFittedWidth()*10-360)/2,'1000% drag stays within horizontal image bounds');
+  near(zoomProbe.offsetY,direction*(zoomProbe.getFittedHeight()*10-600)/2,'1000% drag stays within vertical image bounds');
+  geometry(zoomProbe,'1000% boundary pan preserves all overlay centers');
+}
+zoomProbe.aboutToDisappear();
+
 // An old permission request can finish after a later opt-in has started a new one.
 async function verifyLateRequestCompletion() {
   const component = new MapViewerUI();
@@ -400,6 +435,6 @@ async function verifyLateRequestCompletion() {
   pending[1](); await second;
   assert.equal(component.requestingMyLocation, false);
   component.aboutToDisappear();
-  console.log('PASS map component: default-off opt-in, disabled callbacks, late request isolation; lifecycle and follow; blue/pole/rendered-circle alignment at 50/100/320/500%, both areas and orientations; real pan/pinch and resize');
+  console.log('PASS map component: default-off opt-in, disabled callbacks, late request isolation; lifecycle and follow; blue/pole/rendered-circle alignment at 50/100/320/500/1000%, both areas and orientations; real pan/pinch and resize');
 }
 verifyLateRequestCompletion().catch(error => { console.error(error); process.exitCode = 1; });

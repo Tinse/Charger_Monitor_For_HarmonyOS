@@ -42,10 +42,20 @@ let view = M.focus(400, 800, 2000, 1000, 0, 0, 2);
 near(view.offsetX, 200, 'wide image may pan horizontally'); near(view.offsetY, 0, 'short image remains centered vertically');
 view = M.focus(400, 800, 5560, 6770, 1, 1, 0.5);
 near(view.offsetX, 0, 'zoomed-out x'); near(view.offsetY, 0, 'zoomed-out y');
-assert.equal(M.focus(400, 800, 5560, 6770, 0.5, 0.5, 99).scale, 5);
+assert.equal(M.focus(400, 800, 5560, 6770, 0.5, 0.5, 99).scale, 10);
 assert.equal(M.focus(400, 800, 5560, 6770, 0.5, 0.5, -1).scale, 0.5);
 point = M.point(400, 800, 2000, 1000, 0.75, 0.75, 2, 0, 0);
 near(point.x, 400, 'zoom preserves horizontal source position'); near(point.y, 500, 'zoom preserves vertical source position');
+// At 1000%, markers must use the same enlarged image instead of retaining the former 500% cap.
+point = M.point(400, 800, 2000, 1000, .75, .75, 10, 0, 0);
+near(point.x, 1200, '1000% source x'); near(point.y, 900, '1000% source y');
+for (const [x, y, expectedX, expectedY] of [[0,0,0,0],[1,1,400,800]]) {
+  const edge = M.focus(400,800,2000,1000,x,y,10);
+  near(Math.abs(edge.offsetX),1800,'1000% horizontal pan boundary');
+  near(Math.abs(edge.offsetY),600,'1000% vertical pan boundary');
+  point = M.point(400,800,2000,1000,x,y,edge.scale,edge.offsetX,edge.offsetY);
+  near(point.x,expectedX,'1000% edge target x'); near(point.y,expectedY,'1000% edge target y');
+}
 // First layout and malformed dimensions never inject NaN into ArkUI offsets.
 view = M.focus(0, 0, 5560, 6770, 0.1, 0.2, 4);
 near(view.offsetX, 0, 'pre-layout x'); near(view.offsetY, 0, 'pre-layout y');
@@ -74,7 +84,7 @@ for (const ratio of [1, 1.25, 2, 2.625, 3, 4]) for (const [w, h] of [[360, 600],
   near(fitted.width * ratio, Math.round(fitted.width * ratio), 'fitted width is a whole physical pixel');
   near(fitted.height * ratio, Math.round(fitted.height * ratio), 'fitted height is a whole physical pixel');
   assert.ok(fitted.width <= w + .5 / ratio && fitted.height <= h + .5 / ratio, 'fitting can exceed the view by at most half a pixel');
-  view = M.focus(w, h, 5560, 6770, .4, .6, 5, ratio);
+  view = M.focus(w, h, 5560, 6770, .4, .6, 10, ratio);
   point = M.point(w, h, 5560, 6770, .4, .6, view.scale, view.offsetX, view.offsetY, ratio);
   near(point.x, w / 2, 'pixel-aligned focus shares marker x');
   near(point.y, h / 2, 'pixel-aligned focus shares marker y');
@@ -89,4 +99,4 @@ for (const ratio of [0, -1, NaN, Infinity]) {
 }
 fitted = M.fitted(0, 600, 5560, 6770, 3);
 near(fitted.width, 0, 'pre-layout pixel-aligned width'); near(fitted.height, 0, 'pre-layout pixel-aligned height');
-console.log('PASS map viewport: contain geometry and legacy behavior; physical-pixel aligned portrait/landscape fitting at six densities; shared focus/marker transforms, boundary clamping, zoom/pan and invalid layout');
+console.log('PASS map viewport: contain geometry and legacy behavior; physical-pixel aligned portrait/landscape fitting at six densities; shared focus/marker transforms through 1000%, boundary clamping, zoom/pan and invalid layout');

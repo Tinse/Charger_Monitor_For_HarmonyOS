@@ -1,4 +1,5 @@
 // StationPickerUI.ets - 站点选择器组件
+import { ShapeTokens } from '../theme/ShapeTokens';
 import { ChargerConfig, StationBrief } from '../ChargerModels';
 import { ConfigManager } from '../ConfigManager';
 import { ConfigService } from '../services/ConfigService';
@@ -443,7 +444,7 @@ export struct StationPickerUI {
       } else {
         TextInput({ placeholder: '配置名称，如：下课后的充电站', text: this.configName })
           .onChange((value: string) => { this.configName = value; this.nameError = ''; })
-          .enabled(!this.isSaving).maxLength(24).constraintSize({ minHeight: 44 }).fontSize(14).width('100%').borderRadius(16)
+          .enabled(!this.isSaving).maxLength(24).constraintSize({ minHeight: 44 }).fontSize(14).width('100%').borderRadius(ShapeTokens.CONTROL)
           .backgroundColor(this.theme.cardBackground).fontColor(this.theme.textPrimary).placeholderColor(this.theme.textSecondary)
           .id('configNameInput')
         if (this.nameError) { Text(this.nameError).fontSize(12).fontColor(this.theme.errorText) }
@@ -495,7 +496,7 @@ export struct StationPickerUI {
                   .onClick(() => this.setStationSelected(row.item.stationId, this.mode === 'replace' ? true : !this.selectedIds.includes(row.item.stationId)))
                 if (this.isJoined(row.item)) {
                   Text('已加入').fontSize(12).fontColor(this.theme.successText).backgroundColor(this.theme.successSurface)
-                    .padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(8)
+                    .padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(ShapeTokens.BADGE)
                 } else if (this.mode === 'replace') {
                   Radio({ value: row.item.stationId.toString(), group: 'replacement' })
                     .checked(this.selectedIds.includes(row.item.stationId)).enabled(!this.isSaving)
@@ -507,7 +508,7 @@ export struct StationPickerUI {
                     .accessibilityText(`选择站点：${this.stationDisplayName(row.item)}，ID ${row.item.stationId}`)
                     .onChange((checked: boolean) => this.setStationSelected(row.item.stationId, checked))
                 }
-              }.padding({ left: 16, right: 16, top: 12, bottom: 12 }).width('100%').borderRadius(16).backgroundColor(this.theme.cardBackground)
+              }.padding({ left: 16, right: 16, top: 12, bottom: 12 }).width('100%').borderRadius(ShapeTokens.CARD).backgroundColor(this.theme.cardBackground)
             }
           }).key((station: StationBrief) => JSON.stringify(station)).virtualScroll()
         }

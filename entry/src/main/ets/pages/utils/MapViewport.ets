@@ -25,7 +25,7 @@ export class MapViewport {
   }
 
   private static scale(value: number): number {
-    return Math.max(0.5, Math.min(5, MapViewport.finite(value, 1)));
+    return Math.max(0.5, Math.min(10, MapViewport.finite(value, 1)));
   }
 
   static fitted(width: number, height: number, imageWidth: number, imageHeight: number,

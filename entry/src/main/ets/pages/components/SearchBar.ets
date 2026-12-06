@@ -1,4 +1,5 @@
 // SearchBar.ets - 胶囊搜索栏组件
+import { ShapeTokens } from '../theme/ShapeTokens';
 import { ThemeColors } from '../theme/ThemeManager';
 
 @ComponentV2
@@ -31,7 +32,7 @@ export struct SearchBar {
     }
     .padding({ left: 14, right: 12 })
     .backgroundColor(this.theme.secondaryBackground)
-    .borderRadius(12)
+    .borderRadius(ShapeTokens.CONTROL)
     .width('100%')
   }
 }
