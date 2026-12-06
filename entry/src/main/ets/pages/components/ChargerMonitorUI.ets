@@ -1,3 +1,5 @@
+import { MonitorLayoutSettings } from '../services/MonitorLayoutSettings';
+import { common } from '@kit.AbilityKit';
 import { SystemMaterials } from '../theme/SystemMaterials';
 // 基础状态与用户主动查询的占用详情分层，滚动、筛选和排序均不发网络请求。
 import { ShapeTokens } from '../theme/ShapeTokens';
@@ -24,6 +26,10 @@ export struct ChargerMonitorUI {
   @Event onLocateStation: (stationId: number, label: string, serial: number) => void = () => {};
   @Event onAddStations: (config: ChargerConfig) => void = () => {};
 
+  @Local compactMode: boolean = false;
+  @Local layoutBusy: boolean = true;
+  @Local layoutReadError: boolean = false;
+  private layoutVersion: number = 0;
   @Local configs: ChargerConfig[] = [];
   @Local currentConfig: ChargerConfig | null = null;
   @Local allRows: MonitorStationRow[] = [];
@@ -83,17 +89,47 @@ export struct ChargerMonitorUI {
 
   aboutToAppear() {
     this.hasAppeared = true;
+    this.loadLayout();
     this.loadConfigs();
     this.startTimers();
   }
 
   aboutToDisappear() {
     this.hasAppeared = false;
+    this.layoutVersion++;
     this.configLoadVersion++;
     this.showStationInfo = false;
     this.stopLoads();
     this.stopTimers();
     if (this.searchTimer !== -1) clearTimeout(this.searchTimer);
+  }
+
+  private async loadLayout(): Promise<void> {
+    const version = ++this.layoutVersion;
+    this.layoutBusy = true; this.layoutReadError = false;
+    try {
+      const value = await MonitorLayoutSettings.load(this.getUIContext().getHostContext() as common.UIAbilityContext);
+      if (this.hasAppeared && version === this.layoutVersion) this.compactMode = value;
+    } catch (_) {
+      if (this.hasAppeared && version === this.layoutVersion) this.layoutReadError = true;
+    } finally {
+      if (this.hasAppeared && version === this.layoutVersion) this.layoutBusy = false;
+    }
+  }
+  private async toggleLayout(): Promise<void> {
+    if (this.layoutBusy || !this.hasAppeared) return;
+    if (this.layoutReadError) { await this.loadLayout(); return; }
+    const version = ++this.layoutVersion;
+    const previous = this.compactMode;
+    this.layoutBusy = true;
+    try {
+      await MonitorLayoutSettings.save(this.getUIContext().getHostContext() as common.UIAbilityContext, !previous, previous);
+      if (this.hasAppeared && version === this.layoutVersion) this.compactMode = !previous;
+    } catch (_) {
+      if (this.hasAppeared && version === this.layoutVersion) ErrorHandler.showToast(this.getUIContext(), '布局保存失败，请重试');
+    } finally {
+      if (this.hasAppeared && version === this.layoutVersion) this.layoutBusy = false;
+    }
   }
 
   @Monitor('isActive')
@@ -658,11 +694,8 @@ export struct ChargerMonitorUI {
     }.width('100%')
   }
 
-  build() {
-    Column() {
-      Refresh({ refreshing: $$this.isRefreshing }) {
-        List({ space: 8 }) {
-          ListItem() {
+  @Builder
+  monitorHeader() {
             Column({ space: 8 }) {
               this.overview()
               this.configurationChips()
@@ -672,6 +705,12 @@ export struct ChargerMonitorUI {
                   .placeholderColor(this.theme.textSecondary).onChange((value: string) => this.onSearchInput(value))
                   .accessibilityText('搜索别名、原站名、备注或站点ID')
                   .onSubmit(() => { if (this.searchTimer !== -1) clearTimeout(this.searchTimer); this.searchText = this.searchInputText; })
+                Button(this.layoutReadError ? '重试' : this.compactMode ? '双列' : '单列')
+                  .id('monitorLayoutButton').type(ButtonType.Normal).width(48).height(40).fontSize(12).padding({ left: 4, right: 4 })
+                  .borderRadius(ShapeTokens.CONTROL).backgroundColor(this.compactMode ? this.theme.infoSurface : this.theme.secondaryBackground)
+                  .fontColor(this.compactMode ? this.theme.infoText : this.theme.textSecondary).enabled(!this.layoutBusy)
+                  .accessibilityText(this.layoutReadError ? '重新读取监控布局' : this.compactMode ? '当前双列紧凑模式，点击切换单列' : '当前单列模式，点击切换双列紧凑模式')
+                  .onClick(() => this.toggleLayout())
                 Button() { SymbolGlyph($r('sys.symbol.sort')).fontSize(18).fontColor([this.theme.textSecondary]) }
                   .id('monitorSortButton').width(40).height(40).type(ButtonType.Normal).borderRadius(ShapeTokens.CONTROL).backgroundColor(this.theme.secondaryBackground)
                   .accessibilityText(`排序：${this.sortLabel(this.sortMode)}`)
@@ -712,10 +751,19 @@ export struct ChargerMonitorUI {
                 }.width('100%').padding(16)
               }
             }.width('100%')
-          }
+  }
+
+  @Builder
+  monitorFooter() { Column().height(100).width('100%') }
+
+  build() {
+    Column() {
+      Refresh({ refreshing: $$this.isRefreshing }) {
+        List({ space: 8 }) {
+          ListItemGroup({ header: this.monitorHeader(), footer: this.monitorFooter(), space: 8 }) {
           Repeat<MonitorStationRow>(this.filteredRows).each((row: RepeatItem<MonitorStationRow>) => {
             ListItem() {
-              MonitorStationCardUI({ row: row.item, theme: this.theme, hdsImmersiveEnabled: this.hdsImmersiveEnabled, now: this.now, isFetching: this.isFetching,
+              MonitorStationCardUI({ row: row.item, compactMode: this.compactMode, theme: this.theme, hdsImmersiveEnabled: this.hdsImmersiveEnabled, now: this.now, isFetching: this.isFetching,
                 networkOnline: this.networkOnline, refreshCooldown: this.refreshCooldown,
                 onRetry: (id: number) => { this.manualRefresh('station', [id]); },
                 onInfo: (id: number) => { this.openStationInfo(id); },
@@ -723,8 +771,8 @@ export struct ChargerMonitorUI {
                 onManage: () => { this.onManageConfig(this.currentConfig?.id || ''); } })
             }
           }).key((row: MonitorStationRow) => row.renderKey).virtualScroll()
-          ListItem() { Column().height(100).width('100%') }
-        }.width('100%').height('100%').padding({ left: 16, right: 16, top: 8 })
+          }
+        }.lanes(this.compactMode ? 2 : 1, 8).width('100%').height('100%').padding({ left: 16, right: 16, top: 8 })
           .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true }).scrollBar(BarState.Auto)
       }.width('100%').layoutWeight(1).pullToRefresh(true).onRefreshing(() => this.manualRefresh('pull'))
         .bindContentCover($$this.showProgressDialog, this.progressOverlay(), { modalTransition: ModalTransition.NONE, backgroundColor: Color.Transparent })
@@ -736,6 +784,7 @@ export struct ChargerMonitorUI {
 // 虚拟列表复用时通过 @Param 接收最新整行，信息面板只读取此刻的展示快照。
 @ComponentV2
 struct MonitorStationCardUI {
+  @Param compactMode: boolean = false;
   @Param row: MonitorStationRow = { id: 0, name: '', originalName: '', note: '', order: 0,
     paused: false, pending: false, failed: false, missing: false, confirmed: false, fromDisk: false, outlets: [], renderKey: '' };
   @Param hdsImmersiveEnabled: boolean = true;
@@ -792,6 +841,52 @@ struct MonitorStationCardUI {
   }
 
   @Builder
+  compactOutlet(outlet: MonitorOutletRow) {
+    Column({ space: 3 }) {
+      Row({ space: 5 }) {
+        Circle({ width: 6, height: 6 }).foregroundColor(outlet.status === OutletStatus.FREE ? this.theme.success : outlet.status === OutletStatus.OCCUPIED ? this.theme.error : this.theme.warning)
+          .opacity(this.row.confirmed ? 1 : 0.45)
+        Text(`插座${outlet.serial}`).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary)
+        Text(MonitorPresentation.outletStatus(outlet, this.row.confirmed)).fontSize(10).fontColor(outlet.status === OutletStatus.FREE && this.row.confirmed ? this.theme.successText : this.theme.textSecondary)
+          .layoutWeight(1).textAlign(TextAlign.End).maxLines(2)
+      }.width('100%')
+      if (MonitorPresentation.badges(outlet).length > 0) {
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(MonitorPresentation.badges(outlet), (badge: MonitorBadge) => {
+            Text(badge.text).fontSize(10).fontWeight(FontWeight.Medium).fontColor(this.badgeText(badge.tone)).backgroundColor(this.badgeSurface(badge.tone))
+              .padding({ left: 4, right: 4, top: 2, bottom: 2 }).borderRadius(ShapeTokens.BADGE).margin({ right: 3, bottom: 3 })
+          }, (badge: MonitorBadge) => badge.tone + badge.text)
+        }.width('100%')
+      }
+    }.id(`outlet-${this.row.id}-${outlet.serial}`).width('100%').constraintSize({ minHeight: 28 }).padding({ left: 8, right: 8, top: 4, bottom: 4 })
+      .accessibilityText(`插座${outlet.serial}，${MonitorPresentation.outletStatus(outlet, this.row.confirmed)}${this.row.confirmed && outlet.status === OutletStatus.FREE ? '，双击查看地图位置' : ''}`)
+      .gesture(TapGesture({ count: 2 }).onAction(() => this.locateOutlet(outlet.outletNo)))
+  }
+
+  @Builder
+  compactHeading() {
+    Column({ space: 4 }) {
+      Row({ space: 2 }) {
+        Text(this.row.name).fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .onClick(() => this.onInfo(this.row.id)).accessibilityText(`站点信息，${this.row.name}`)
+        Button() { Text('⋯').fontSize(20).fontColor(this.theme.textSecondary) }
+          .id(`stationMore-${this.row.id}`).type(ButtonType.Normal).width(32).height(40).backgroundColor(Color.Transparent)
+          .accessibilityText(`${this.row.name}，更多操作`).onClick(() => this.showMore())
+          .bindMenu(this.showMenu, this.moreMenu(), { systemMaterial: SystemMaterials.overlay(this.hdsImmersiveEnabled), placement: Placement.BottomRight, onDisappear: () => { this.showMenu = false; } })
+      }.width('100%')
+      Row({ space: 4 }) {
+        Text(this.row.confirmed ? `● ${this.row.freeCount}/${this.row.outlets.length} 空闲` : '● 未确认').fontSize(10)
+          .fontColor(!this.row.confirmed ? this.theme.textTertiary : (this.row.freeCount ?? 0) > 0 ? this.theme.successText : this.theme.errorText).layoutWeight(1)
+        if (this.row.failed || this.row.missing) {
+          Button(this.row.manualRetryAt && this.row.manualRetryAt > this.now ? `${Math.ceil((this.row.manualRetryAt - this.now) / 1000)}s` : '重试')
+            .id(`stationRetry-${this.row.id}`).height(28).fontSize(10).padding({ left: 4, right: 4 }).backgroundColor(Color.Transparent).fontColor(this.theme.infoText)
+            .enabled(this.canRetry(this.row, this.now)).onClick(() => this.onRetry(this.row.id))
+        }
+      }.width('100%')
+    }.width('100%').padding({ left: 8, right: 4, top: 4, bottom: 4 })
+  }
+
+  @Builder
   outletRow(outlet: MonitorOutletRow) {
     Row({ space: 8 }) {
       Circle({ width: 8, height: 8 }).foregroundColor(outlet.status === OutletStatus.FREE ? this.theme.success : outlet.status === OutletStatus.OCCUPIED ? this.theme.error : this.theme.warning)
@@ -817,6 +912,7 @@ struct MonitorStationCardUI {
 
   build() {
     Column({ space: 0 }) {
+      if (this.compactMode) { this.compactHeading() } else {
       Row({ space: 6 }) {
         Text(this.row.name).fontSize(15).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .onClick(() => this.onInfo(this.row.id)).accessibilityText(`站点信息，${this.row.name}`)
@@ -837,7 +933,8 @@ struct MonitorStationCardUI {
           .accessibilityText(`${this.row.name}，更多操作`).onClick(() => this.showMore())
           .bindMenu(this.showMenu, this.moreMenu(), { systemMaterial: SystemMaterials.overlay(this.hdsImmersiveEnabled), placement: Placement.BottomRight, onDisappear: () => { this.showMenu = false; } })
       }.width('100%').padding({ left: 12, right: 4, top: 6 })
-      Text(MonitorPresentation.rowCaption(this.row)).fontSize(12).fontColor(this.theme.textSecondary).width('100%').padding({ left: 12, right: 12, bottom: 6 })
+      }
+      Text(this.compactMode && this.row.fetchedAt !== undefined ? `${this.row.confirmed ? '更新' : '历史'} ${MonitorPresentation.clock(this.row.fetchedAt)}` : MonitorPresentation.rowCaption(this.row)).fontSize(this.compactMode ? 10 : 12).fontColor(this.theme.textSecondary).width('100%').padding({ left: 12, right: 12, bottom: 6 })
       if (MonitorPresentation.detailCaption(this.row)) Text(MonitorPresentation.detailCaption(this.row)).fontSize(11).fontColor(this.theme.textSecondary).width('100%').padding({ left: 12, right: 12, bottom: 6 })
       if (this.row.note) Text(this.row.note).fontSize(12).fontColor(this.theme.textSecondary).width('100%').padding({ left: 12, right: 12, bottom: 6 }).maxLines(2)
       if (MonitorPresentation.rowStatus(this.row)) {
@@ -846,7 +943,7 @@ struct MonitorStationCardUI {
       }
       if (this.row.outlets.length > 0) {
         Divider().color(this.theme.border).margin({ left: 12, right: 12, bottom: 3 })
-        ForEach(this.row.outlets, (outlet: MonitorOutletRow) => { this.outletRow(outlet) }, (outlet: MonitorOutletRow) => outlet.renderKey)
+        ForEach(this.row.outlets, (outlet: MonitorOutletRow) => { if (this.compactMode) { this.compactOutlet(outlet) } else { this.outletRow(outlet) } }, (outlet: MonitorOutletRow) => outlet.renderKey)
       }
     }.id(`stationCard-${this.row.id}`).width('100%').padding({ bottom: 6 }).backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
   }

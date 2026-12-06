@@ -2,6 +2,7 @@
 import { ChargerConfig } from './ChargerModels';
 import { ConfigService } from './services/ConfigService';
 import { StationService } from './services/StationService';
+import { MapRefreshSettings } from './services/MapRefreshSettings';
 import { MapOverlaySettings } from './services/MapOverlaySettings';
 import { MapLocationSettings } from './services/MapLocationSettings';
 import { NetworkState } from './services/NetworkState';
@@ -162,6 +163,39 @@ struct MainApp {
     }
   }
 
+  @State mapRefreshSeconds: number = 15;
+  @State mapRefreshBusy: boolean = true;
+  @State mapRefreshReadError: boolean = false;
+  private mapRefreshVersion: number = 0;
+  private async loadMapRefresh(): Promise<void> {
+    const version = ++this.mapRefreshVersion;
+    this.mapRefreshBusy = true;
+    this.mapRefreshReadError = false;
+    try {
+      const value = await MapRefreshSettings.load(this.getUIContext().getHostContext() as common.UIAbilityContext);
+      if (version === this.mapRefreshVersion) this.mapRefreshSeconds = value;
+    } catch (_) {
+      if (version === this.mapRefreshVersion) this.mapRefreshReadError = true;
+    } finally {
+      if (version === this.mapRefreshVersion) this.mapRefreshBusy = false;
+    }
+  }
+  private async saveMapRefresh(seconds: number): Promise<void> {
+    if (this.mapRefreshBusy || this.mapRefreshReadError) return;
+    const value = MapRefreshSettings.normalize(seconds);
+    if (value === this.mapRefreshSeconds) return;
+    const version = ++this.mapRefreshVersion;
+    this.mapRefreshBusy = true;
+    try {
+      await MapRefreshSettings.save(this.getUIContext().getHostContext() as common.UIAbilityContext, value, this.mapRefreshSeconds);
+      if (version === this.mapRefreshVersion) this.mapRefreshSeconds = value;
+    } catch (_) {
+      if (version === this.mapRefreshVersion) ErrorHandler.showToast(this.getUIContext(), '刷新间隔保存失败，请重试');
+    } finally {
+      if (version === this.mapRefreshVersion) this.mapRefreshBusy = false;
+    }
+  }
+
   // 系统深色模式变化回调
   onSystemDarkModeChange(): void {
     this.updateThemeColors();
@@ -231,6 +265,7 @@ struct MainApp {
     this.initTheme();
     this.loadLocationSettings();
     this.loadMapOverlay();
+    this.loadMapRefresh();
   }
 
   aboutToDisappear() {
@@ -239,6 +274,7 @@ struct MainApp {
     this.configReadVersion++;
     this.locationSettingsVersion++;
     this.overlayVersion++;
+    this.mapRefreshVersion++;
     ConfigService.removeListener(this.configListener);
   }
 
@@ -350,7 +386,7 @@ struct MainApp {
       MapViewerUI({ theme: this.theme, isActive: this.foreground && this.activeTab === 1 && this.tabsVisible,
         campusMode: this.campusMode, onExitCampusMode: () => { this.exitCampusMode(); },
         liveLocationEnabled: this.liveLocationEnabled,
-        mapTransparency: this.mapTransparency, hdsImmersiveEnabled: this.hdsImmersiveEnabled,
+        mapRefreshSeconds: this.mapRefreshSeconds, mapTransparency: this.mapTransparency, hdsImmersiveEnabled: this.hdsImmersiveEnabled,
         stationIds: Object.values(this.stationConfig), targetStationId: this.mapTargetStationId,
         targetLabel: this.mapTargetLabel, targetOutletSerial: this.mapTargetOutletSerial, targetRevision: this.mapTargetRevision })
     }
@@ -367,6 +403,10 @@ struct MainApp {
         themeMode: this.themeMode,
         hdsImmersiveEnabled: this.hdsImmersiveEnabled,
         appearanceBusy: this.appearanceBusy,
+        mapRefreshSeconds: this.mapRefreshSeconds, mapRefreshBusy: this.mapRefreshBusy,
+        mapRefreshReadError: this.mapRefreshReadError,
+        onMapRefreshChange: (seconds: number) => { this.saveMapRefresh(seconds); },
+        onRetryMapRefresh: () => { this.loadMapRefresh(); },
         mapTransparency: this.mapTransparency, mapOverlayBusy: this.mapOverlayBusy,
         mapOverlayReadError: this.mapOverlayReadError, mapOverlayRevision: this.mapOverlayRevision,
         onMapTransparencyChange: (value: number) => { this.saveMapOverlay(value); },

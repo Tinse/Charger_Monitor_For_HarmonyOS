@@ -133,6 +133,7 @@ const mocks = name => {
   if(name.endsWith('/RefreshGate')) return {RefreshGate};
   if(name.endsWith('/ChargerModels')) return load(base+'ChargerModels.ets');
   if(name.endsWith('/ApiConfig')) return {ApiConfig};
+  if(name.endsWith('/MonitorLayoutSettings')) return {MonitorLayoutSettings:{load:async()=>false,save:async()=>{}}};
   if(name.endsWith('/ConfigService')) return {ConfigService:{loadConfigs:async()=>({configs:[],currentConfigId:''})}};
   if(name.endsWith('/ThemeManager')) return {ThemeManager:{getDarkColors:()=>({})}};
   if(name.endsWith('/ErrorHandler')) return {ErrorHandler:{handle(){},showToast(){}}};

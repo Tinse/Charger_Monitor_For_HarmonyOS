@@ -26,7 +26,7 @@ export interface MapAreaSummaryRow {
 }
 
 export class MapAreaSummary {
-  static build(stations: MapAreaStation[], snapshots: StationSnapshot[], now: number): MapAreaSummaryRow[] {
+  static build(stations: MapAreaStation[], snapshots: StationSnapshot[], now: number, validFor: number = ApiConfig.STATION_CONFIRM_DURATION): MapAreaSummaryRow[] {
     const groups = new Map<string, MapAreaSummaryRow>();
     const seen = new Set<number>();
     const latest = new Map<number, StationSnapshot>();
@@ -49,7 +49,7 @@ export class MapAreaSummary {
       const snapshot = latest.get(station.stationId);
       if (!snapshot) { group.missingStations++; return; }
       const valid = snapshot.confirmed && !snapshot.fromDisk && Number.isFinite(snapshot.fetchedAt) &&
-        now >= snapshot.fetchedAt && now - snapshot.fetchedAt < ApiConfig.STATION_CONFIRM_DURATION;
+        now >= snapshot.fetchedAt && now - snapshot.fetchedAt < validFor;
       if (valid) group.confirmedStations++;
       else group.staleStations++;
       group.total += snapshot.station.outlets.length;

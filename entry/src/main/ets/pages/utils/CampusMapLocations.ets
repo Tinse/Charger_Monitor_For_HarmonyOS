@@ -1,3 +1,4 @@
+import { CampusMapExtended } from './CampusMapExtended';
 // 与当前 5560×6770 map.jpg 的绿色站号逐一核对；坐标为图内比例，不是 GPS。
 export interface CampusMapCoordinate {
   x: number;
@@ -73,11 +74,20 @@ const POLE_GROUPS: CampusMapPoleGroup[] = [
 
 export class CampusMapLocations {
   static find(stationId: number): CampusMapPoint | undefined {
-    return STREET_POINTS.find(point => point.stationId === stationId) || MAIN_C_POINTS.find(point => point.stationId === stationId);
+    const known = STREET_POINTS.find(point => point.stationId === stationId) || MAIN_C_POINTS.find(point => point.stationId === stationId);
+    if (known) return known;
+    const extended = CampusMapExtended.find(stationId);
+    if (!extended || !extended.poles.length) return undefined;
+    return { stationId, name: extended.name, x: extended.poles[0].x, y: extended.poles[0].y };
   }
 
   static findOutlet(stationId: number, serial: number): CampusMapPoint | undefined {
     if (!Number.isInteger(serial) || serial < 1 || serial > 8) return undefined;
+    const extended = CampusMapExtended.find(stationId);
+    if (extended) {
+      const pole = extended.poles[Math.floor((serial - 1) / 2)];
+      return pole ? { stationId, name: extended.name, x: pole.x, y: pole.y } : undefined;
+    }
     const station = CampusMapLocations.find(stationId);
     const group = POLE_GROUPS.find(item => item.stationId === stationId);
     if (!station || !group) return undefined;

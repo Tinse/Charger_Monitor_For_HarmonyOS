@@ -1,3 +1,4 @@
+import { MapRefreshSettings } from '../services/MapRefreshSettings';
 import { SystemMaterials } from '../theme/SystemMaterials';
 import { ShapeTokens } from '../theme/ShapeTokens';
 import { ChargerConfig } from '../ChargerModels';
@@ -27,6 +28,11 @@ export struct SettingsUI {
   @Event onImmersiveChange: (enabled: boolean) => void = () => {};
   @Event onLiveLocationChange: (enabled: boolean) => void = () => {};
   @Event onRetryLocationSettings: () => void = () => {};
+  @Param mapRefreshSeconds: number = 15;
+  @Param mapRefreshBusy: boolean = true;
+  @Param mapRefreshReadError: boolean = false;
+  @Event onMapRefreshChange: (seconds: number) => void = () => {};
+  @Event onRetryMapRefresh: () => void = () => {};
   @Param mapTransparency: number = 45;
   @Param mapOverlayBusy: boolean = true;
   @Param mapOverlayReadError: boolean = false;
@@ -208,7 +214,7 @@ export struct SettingsUI {
             Text('状态色块透明度').fontSize(15).fontColor(this.theme.textPrimary).layoutWeight(1)
             Text(`${Math.round(this.transparencyDraft)}%`).id('mapTransparencyValue').fontSize(13).fontColor(this.theme.accent)
           }.width('100%')
-          Text('商业街与主楼C区 · 数值越高越透明').fontSize(12).fontColor(this.theme.textSecondary).width('100%')
+          Text('地图全部色块 · 数值越高越透明').fontSize(12).fontColor(this.theme.textSecondary).width('100%')
           ForEach([this.mapOverlayRevision], (_revision: number) => {
             Slider({ value: this.transparencyDraft, min: 0, max: 100, step: 5 })
               .systemMaterial(SystemMaterials.control(this.hdsImmersiveEnabled))
@@ -227,6 +233,32 @@ export struct SettingsUI {
             Button('重新读取透明度').fontSize(12).onClick(() => this.onRetryMapOverlay())
           }
         }.padding(16).width('100%').borderRadius(ShapeTokens.CARD).backgroundColor(this.theme.cardBackground)
+        Column({ space: 10 }) {
+          Row() {
+            Text('刷新间隔').fontSize(15).fontColor(this.theme.textPrimary).layoutWeight(1)
+            Text(`${this.mapRefreshSeconds}秒`).id('mapRefreshValue').fontSize(13).fontColor(this.theme.accent)
+          }.width('100%')
+          Text('普通与全校地图共用，超过有效期未更新变灰').fontSize(12).fontColor(this.theme.textSecondary).width('100%')
+          Row({ space: 6 }) {
+            ForEach(MapRefreshSettings.OPTIONS, (seconds: number) => {
+              Button(`${seconds}秒`).id(`mapRefreshOption-${seconds}`).type(ButtonType.Normal)
+                .layoutWeight(1).height(36).fontSize(12).padding({ left: 2, right: 2 })
+                .borderRadius(ShapeTokens.CONTROL)
+                .backgroundColor(seconds === this.mapRefreshSeconds ? this.theme.accent : this.theme.secondaryBackground)
+                .fontColor(seconds === this.mapRefreshSeconds ? this.theme.onAccent : this.theme.textPrimary)
+                .enabled(!this.mapRefreshBusy && !this.mapRefreshReadError)
+                .accessibilityText(`地图刷新间隔${seconds}秒${seconds === this.mapRefreshSeconds ? '，已选中' : ''}`)
+                .onClick(() => this.onMapRefreshChange(seconds))
+            }, (seconds: number) => String(seconds))
+          }.width('100%')
+          if (this.mapRefreshReadError) {
+            Row({ space: 8 }) {
+              Text('刷新间隔读取失败，暂用当前值').fontSize(12).fontColor(this.theme.textSecondary).layoutWeight(1)
+              Button('重新读取').id('retryMapRefreshSettings').fontSize(12).height(36)
+                .enabled(!this.mapRefreshBusy).onClick(() => this.onRetryMapRefresh())
+            }.width('100%')
+          }
+        }.padding(16).width('100%').backgroundColor(this.theme.cardBackground).borderRadius(ShapeTokens.CARD)
         Text('外观').width('100%').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).margin({ top: 4 })
         Column({ space: 16 }) {
           Text('主题模式').fontSize(15).fontColor(this.theme.textPrimary).width('100%')

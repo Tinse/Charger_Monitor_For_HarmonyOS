@@ -10,10 +10,10 @@ const modules=new Map();
 function load(file){
  if(modules.has(file))return modules.get(file);
  let source=fs.readFileSync(file,'utf8');
- if(file.endsWith('MapStatusOverlay.ets'))source=source.slice(0,source.indexOf('  @Builder'))+'\n}';
+ if(file.endsWith('MapStatusOverlay.ets'))source=source.slice(0,source.indexOf('  @Builder'))+source.slice(source.indexOf('  private point('),source.indexOf('  build() {'))+'\n}';
  source=source.replace('@Component','').replace('export struct','export class').replace(/@Watch\('[^']+'\)\s*/g,'').replace(/@(Prop|State)\s*/g,'');
  const module={exports:{}};
- const requireLocal=name=>name==='@kit.ArkData'?{preferences:{getPreferences:async()=>prefStore}}:name.endsWith('/StationService')?{StationService:service}:name.endsWith('/CampusStationCatalog')?{CampusStationCatalog:{load:(force,proceed,progress)=>new Promise((resolve,reject)=>catalogRequests.push({force,proceed,progress,resolve,reject}))}}:name.endsWith('/SystemMaterials')?{SystemMaterials:{overlay:()=>undefined,enabled:()=>false}}:name.endsWith('/ThemeManager')?{ThemeManager:{getDarkColors:()=>({})}}:load(path.resolve(path.dirname(file),name+'.ets'));
+ const requireLocal=name=>name==='@kit.NetworkKit'?{http:{}}:name==='@kit.ArkData'?{preferences:{getPreferences:async()=>prefStore}}:name.endsWith('/StationService')?{StationService:service}:name.endsWith('/CampusStationCatalog')?{CampusStationCatalog:{classify:(...args)=>load(path.join(root,'services/CampusStationCatalog.ets')).CampusStationCatalog.classify(...args),load:(force,proceed,progress)=>new Promise((resolve,reject)=>catalogRequests.push({force,proceed,progress,resolve,reject}))}}:name.endsWith('/SystemMaterials')?{SystemMaterials:{overlay:()=>undefined,enabled:()=>false}}:name.endsWith('/ThemeManager')?{ThemeManager:{getDarkColors:()=>({})}}:load(path.resolve(path.dirname(file),name+'.ets'));
  const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
  vm.runInNewContext(code,{exports:module.exports,module,require:requireLocal,Date:{now:()=>now},setInterval:cb=>{timers.set(++tid,cb);return tid},clearInterval:id=>timers.delete(id)});
  modules.set(file,module.exports);return module.exports;
@@ -61,47 +61,88 @@ function renderContract(){
  console.log('PASS map render contracts: changing summary counts, coverage and socket status invalidates V1 item closures');
 }
 
-function placementTests(){
+function attachmentTests(){
  const ui=new MapStatusOverlay();
- ui.campusMode=true;ui.viewWidth=360;ui.viewHeight=573;ui.topOffset=66;ui.pixelRatio=3;
+ ui.campusMode=true;ui.viewWidth=360;ui.viewHeight=573;ui.pixelRatio=3;
  const areaIds=['street','main-c','research','innovation','innovation-d','basic','liren','startup','logistics','student-dining','westgate','physics','other'];
  const roster=areaIds.map((areaId,i)=>({stationId:200000+i,stationName:areaId,areaId,areaName:areaId}));
  const {MapAreaSummary}=load(path.join(root,'utils/MapAreaSummary.ets'));
  ui.summaries=MapAreaSummary.build(roster,[],now);
+ const fit=Math.min(ui.viewWidth/ui.imageWidth,ui.viewHeight/ui.imageHeight);
+ const fw=Math.round(ui.imageWidth*fit*ui.pixelRatio)/ui.pixelRatio;
+ const fh=Math.round(ui.imageHeight*fit*ui.pixelRatio)/ui.pixelRatio;
+ const close=(actual,expected,label)=>assert.ok(Math.abs(actual-expected)<1e-8,`${label}: ${actual} != ${expected}`);
  let checked=0;
- function check(requireVisible){
-  const boxes=ui.placements();
-  const width=ui.zoom<2?76:96,height=ui.zoom<2?38:58;
-  if(requireVisible)assert.ok(boxes.length>0,'valid center anchor must remain visible');
-  assert.equal(new Set(boxes.map(box=>box.id)).size,boxes.length);
-  for(let i=0;i<boxes.length;i++){
-   const box=boxes[i];
-   assert.ok(Number.isFinite(box.x)&&Number.isFinite(box.y));
-   assert.ok(box.x>=8 && box.x+width<=352,'marker stays inside horizontal viewport margins');
-   assert.ok(box.y>=166,'marker avoids title and status panel');
-   assert.ok(box.y+height<=473,'marker avoids bottom navigation area');
-   assert.ok(box.x+width<=280 || box.y+height<=273,'marker avoids right zoom toolbar');
-   for(const other of boxes.slice(i+1))assert.ok(box.x+width+4<=other.x || other.x+width+4<=box.x || box.y+height+4<=other.y || other.y+height+4<=box.y,'visible labels retain at least 4vp separation');
-   assert.equal(ui.areaVisible(box.id),true);assert.equal(ui.areaX(box.id),box.x);assert.equal(ui.areaY(box.id),box.y);
-  }
-  assert.ok(!boxes.some(box=>box.id==='physics'||box.id==='other'),'unmapped areas never acquire guessed placement');
-  checked++;
-  return boxes;
- }
- ui.zoom=1;const overview=check(true);assert.ok(overview.length>=4,'overview presents several regions rather than hiding all collisions');
- // Exercise actual placements after real pan and zoom transforms around each labelled region.
- for(const zoom of [1,3.2,10]){
+ for(const zoom of [.5,1,3.2,10]){
   ui.zoom=zoom;
-  for(const id of areaIds.slice(0,11)){
-   ui.offsetX=0;ui.offsetY=0;
-   const point=ui.areaPoint(id);
-   ui.offsetX=180-point.x;ui.offsetY=286-point.y;
-   const boxes=check(true);
-   assert.ok(boxes.some(box=>box.id===id),'centered region remains reachable while zooming');
+  for(const [ox,oy] of [[0,0],[-411,327],[10000,-10000]]){
+   ui.offsetX=ox;ui.offsetY=oy;
+   for(const id of areaIds){
+    const anchor=ui.areaAnchor(id);assert.ok(anchor,'each region has an image-attached summary or clearly separated schematic');
+    close(ui.areaX(id),180+(anchor.x/ui.imageWidth-.5)*fw*zoom+ox,'x uses original map transform');
+    close(ui.areaY(id),286.5+(anchor.y/ui.imageHeight-.5)*fh*zoom+oy,'y uses original map transform');
+    close(ui.areaWidth(id),anchor.width*fw/ui.imageWidth*zoom,'width scales with source image');
+    close(ui.areaHeight(id),anchor.height*fw/ui.imageWidth*zoom,'height scales with source image');
+    assert.equal(ui.areaVisible(id),true,'offscreen geometry is not relocated to screen margins');
+    const x=ui.areaX(id),y=ui.areaY(id);
+    ui.topOffset=300;close(ui.areaX(id),x,'top panel does not displace area');close(ui.areaY(id),y,'no screen-space collision avoidance');
+    ui.topOffset=12;checked++;
+   }
   }
  }
- ui.zoom=10;ui.offsetX=100000;ui.offsetY=100000;assert.equal(check(false).length,0,'offscreen regions do not pin misleading labels to the edges');
- console.log(`PASS region label placement: ${checked} overview/pan/zoom cases, no collisions or reserved-UI overlap`);
+ const source=fs.readFileSync(path.join(root,'components/MapStatusOverlay.ets'),'utf8');
+ const geometry=source.slice(source.indexOf('  private areaAnchor('),source.indexOf('  private schematicStations('));
+ assert.doesNotMatch(geometry,/placements|clamp/,'labels never clamp or float relative to viewport');
+ console.log(`PASS image-attached areas: ${checked} original-coordinate, scale, pan and offscreen cases`);
+}
+
+async function intervalTests(){
+ snapshots.clear();
+ for(const seconds of [5,60]){
+  const ui=new MapStatusOverlay();ui.refreshSeconds=seconds;ui.stationIds=[56924];ui.isActive=true;
+  const start=now;ui.aboutToAppear();const initial=requests.at(-1);const count=requests.length;
+  const station={id:56924,name:'street',outlets:[{serial:1,status:1},{serial:2,status:2}]};
+  initial.progress({stationId:56924,station,fetchedAt:now,completed:1,failed:0});initial.resolve();await flush();
+  assert.equal(ui.validFor(),Math.max(30000,seconds*2000));
+  const tick=[...timers.values()].at(-1);
+  now=start+seconds*1000-1;tick();assert.equal(requests.length,count,'no request before configured boundary');
+  now++;tick();assert.equal(requests.length,count+1,'configured boundary starts one refresh');
+  tick();now+=seconds*1000;tick();assert.equal(requests.length,count+1,'ongoing requests never overlap');
+  const second=requests.at(-1);second.resolve();await flush();
+  now=start+ui.validFor()-1;ui.updatePoles();assert.equal(ui.fresh(56924),true,'state survives full configured validity');assert.equal(ui.poles[0].first,1);
+  now++;ui.updatePoles();assert.equal(ui.fresh(56924),false,'validity boundary is exclusive');assert.equal(ui.poles[0].first,0);assert.equal(ui.summaries[0].free,0);
+  ui.aboutToDisappear();assert.equal(timers.size,0);
+ }
+ const ui=new MapStatusOverlay();ui.stationIds=[56924];ui.refreshSeconds=60;ui.isActive=true;ui.aboutToAppear();const first=requests.at(-1);first.resolve();await flush();const count=requests.length;
+ ui.refreshSeconds=5;now+=5000;[...timers.values()].at(-1)();assert.equal(requests.length,count+1,'new setting takes effect without remount');
+ ui.aboutToDisappear();assert.equal(timers.size,0);
+ console.log('PASS configured map refresh: 5s/60s boundaries, non-reentry, live changes and minimum/two-cycle validity');
+}
+
+function outletCoverageTests(){
+ const ui=new MapStatusOverlay();ui.campusMode=true;
+ ui.roster=[{stationId:56924,stationName:'商业街2号',areaId:'street',areaName:'商业街'},
+  {stationId:990001,stationName:'未来站1号',areaId:'other',areaName:'其他'},
+  {stationId:74677,stationName:'主楼C区1号',areaId:'main-c',areaName:'主楼C区'}];
+ ui.readings=ui.roster.map((row,i)=>({station:{id:row.stationId,name:row.stationName,outlets:(i===0?[1,2,7,8,9,13]:i===1?[1,2,3,5,12]:[1,2,3,4,5,6,7,8]).map(serial=>({serial,status:serial%3+1}))},fetchedAt:now,generation:1,confirmed:true,fromDisk:false}));
+ ui.readings.forEach(row=>ui.pendingReadings.set(row.station.id,row));
+ ui.updatePoles();
+ let checked=0;
+ for(const reading of ui.readings){
+  const id=reading.station.id;
+  const exact=new Set(ui.poles.filter(row=>row.stationId===id).flatMap(row=>[row.serial,row.serial+1]));
+  const schematic=ui.schematicOutlets(id).map(outlet=>outlet.serial);
+  for(const outlet of reading.station.outlets){
+   assert.equal(Number(exact.has(outlet.serial))+Number(schematic.includes(outlet.serial)),1,'every returned outlet has exactly one physical or schematic color block');checked++;
+  }
+  assert.equal(new Set(schematic).size,schematic.length);
+  if(schematic.length)assert.ok(ui.schematicStations(ui.roster.find(row=>row.stationId===id).areaId).some(row=>row.stationId===id),'extra and uncalibrated outlets belong to their area panel');
+ }
+ assert.ok(ui.schematicOutlets(56924).some(outlet=>outlet.serial===13),'outlets beyond old eight-socket calibration are not dropped');
+ const source=fs.readFileSync(path.join(root,'components/MapStatusOverlay.ets'),'utf8');
+ assert.match(source,/ForEach\(this\.schematicStations\(area\.areaId\)/);
+ assert.match(source,/ForEach\(this\.schematicOutlets\(station\.stationId\)/);
+ console.log(`PASS color-block ownership: ${checked} returned outlets across calibrated, mixed and new stations`);
 }
 
 async function main(){
@@ -121,8 +162,11 @@ async function main(){
  ui.stationIds=[74677];ui.sync();assert.equal(requests[2].proceed(),false);assert.equal(requests.length,4);assert.equal(ui.poles[0].stationId,74677);
  ui.aboutToDisappear();assert.equal(timers.size,0);assert.equal(requests[3].proceed(),false);
  await campusTests();
+ await batchPublicationTests();
  renderContract();
- placementTests();
+ attachmentTests();
+ await intervalTests();
+ outletCoverageTests();
  console.log('PASS map status: separate paired sockets, region filter, stale/missing/disk states, deduplication, progressive refresh, background/config cancellation, late completion, automatic retry policy');
 }
 async function flush(){for(let i=0;i<5;i++)await Promise.resolve();}
@@ -138,15 +182,17 @@ async function campusTests(){
  assert.ok(Object.values(request.config).includes(100126));assert.equal(ui.total,127);
  const station={id:100126,name:'清水河测试126',outlets:[{serial:1,status:1},{serial:2,status:2},{serial:3,status:3}]};
  request.progress({stationId:100126,station,fetchedAt:now,generation:1,completed:1,failed:0});
+ ui.updatePoles();
  assert.equal(ui.summaries[0].free,1);assert.equal(ui.summaries[0].occupied,1);assert.equal(ui.summaries[0].broken,1);
  assert.equal(ui.summaries[0].stationCount,127);assert.equal(ui.summaries[0].confirmedStations,1);
  assert.equal(ui.reading(100126).station.id,100126,'progress is retained when shared cache does not track this custom station');
- assert.equal(ui.poles.length,0,'uncalibrated stations never fabricate individual pole coordinates');
+ assert.equal(ui.poles.length,0,'uncalibrated stations never fabricate physical pole coordinates');assert.equal(ui.schematicOutlets(100126).length,3,'all uncalibrated outlets get area schematic color blocks');
  request.resolve();await flush();assert.equal(ui.loading,false);
  ui.refresh(false);const retry=requests.at(-1);
  retry.progress({stationId:100126,station:null,completed:1,failed:1});
+ ui.updatePoles();
  assert.equal(ui.summaries[0].free,0,'failed refresh marks former free sockets unconfirmed');assert.equal(ui.summaries[0].unknown,3);
- retry.progress({stationId:100126,station,fetchedAt:now,generation:2,completed:2,failed:1});assert.equal(ui.fresh(100126),true);
+ retry.progress({stationId:100126,station,fetchedAt:now,generation:2,completed:2,failed:1});ui.updatePoles();assert.equal(ui.fresh(100126),true);
  now+=30000;ui.updatePoles();assert.equal(ui.summaries[0].free,0);assert.equal(ui.fresh(100126),false,'sheet and region summary expire together');
  ui.isActive=false;ui.sync();assert.equal(retry.proceed(),false);const previous=JSON.stringify(ui.readings);
  retry.progress({stationId:100126,station,fetchedAt:now,generation:3,completed:127,failed:0});retry.resolve();await flush();
@@ -161,7 +207,7 @@ async function campusTests(){
  const before=catalogRequests.length;failing.refresh(true);assert.equal(catalogRequests.length,before+1);assert.equal(catalogRequests.at(-1).force,true);
  catalogRequests.at(-1).resolve(roster);await flush();assert.equal(failing.catalogError,false);assert.equal(failing.total,127);
  const fatal=requests.at(-1);
- fatal.progress({stationId:100126,station,fetchedAt:now,generation:5,completed:1,failed:0});assert.equal(failing.summaries[0].free,1);
+ fatal.progress({stationId:100126,station,fetchedAt:now,generation:5,completed:1,failed:0});failing.updatePoles();assert.equal(failing.summaries[0].free,1);
  fatal.reject(Error('whole refresh failed'));await flush();assert.equal(failing.failed,127);assert.equal(failing.loading,false);
  assert.equal(failing.summaries[0].free,0,'unexpected overall failure invalidates previous free readings');
  assert.equal(failing.summaries[0].unknown,3);assert.equal(failing.fresh(100126),false);
@@ -171,5 +217,40 @@ async function campusTests(){
  late.progress(1,127);late.resolve(roster);await flush();assert.equal(abandoned.roster.length,0,'late directory cannot populate after background');assert.equal(abandoned.loading,false);
  abandoned.aboutToDisappear();assert.equal(timers.size,0,'all overlay timers are released');
  console.log('PASS campus map: 127 stations, uncached progress, lifecycle isolation, stale/failure state and directory retry');
+}
+async function batchPublicationTests(){
+ snapshots.clear();
+ const roster=[990010,990011,990012].map(stationId=>({stationId,stationName:String(stationId),address:'',areaId:'batch',areaName:'批量'}));
+ const ui=new MapStatusOverlay();ui.campusMode=true;ui.isActive=true;ui.aboutToAppear();
+ catalogRequests.at(-1).resolve(roster);await flush();const request=requests.at(-1);
+ const beforeReadings=ui.readings,beforeSummaries=ui.summaries,beforePoles=ui.poles;
+ for(let i=0;i<3;i++){
+  const station={id:roster[i].stationId,name:roster[i].stationName,outlets:[{serial:1,status:1},{serial:2,status:2}]};
+  request.progress({stationId:station.id,station,fetchedAt:now,generation:1,completed:i+1,failed:0});
+ }
+ assert.equal(ui.completed,3,'progress count remains immediate while geometry is batched');
+ assert.equal(ui.readings,beforeReadings,'many progress events do not publish new reading arrays');
+ assert.equal(ui.summaries,beforeSummaries,'many progress events do not rebuild all area summaries');
+ assert.equal(ui.poles,beforePoles,'many progress events do not rebuild pole geometry');
+ assert.equal(ui.pendingReadings.size,3,'all responses remain buffered');
+ [...timers.values()].at(-1)();
+ assert.equal(ui.readings.length,3,'one timer tick publishes the complete batch');
+ assert.equal(ui.summaries[0].confirmedStations,3);assert.equal(ui.summaries[0].free,3);assert.equal(ui.summaries[0].occupied,3);
+ const oldReadings=ui.readings;
+ const updated={id:990010,name:'updated',outlets:[{serial:1,status:3},{serial:2,status:2}]};
+ request.progress({stationId:990010,station:updated,fetchedAt:now,generation:2,completed:3,failed:0});
+ assert.equal(ui.readings,oldReadings,'additional progress waits until tick or completion');
+ request.resolve();await flush();assert.equal(ui.reading(990010).station.outlets[0].status,3,'completion immediately publishes remaining responses');
+ assert.equal(ui.summaries[0].broken,1);
+ ui.refresh(false);const late=requests.at(-1);ui.isActive=false;ui.sync();
+ const pendingBefore=JSON.stringify([...ui.pendingReadings]);
+ late.progress({stationId:990011,station:updated,fetchedAt:now+1000,generation:3,completed:3,failed:0});late.resolve();await flush();
+ assert.equal(JSON.stringify([...ui.pendingReadings]),pendingBefore,'cancelled callbacks cannot modify the pending buffer');
+ ui.isActive=true;ui.sync();const oldScope=requests.at(-1);
+ ui.campusMode=false;ui.stationIds=[56924];ui.sync();assert.equal(ui.pendingReadings.size,0,'scope change clears old pending readings');
+ oldScope.progress({stationId:990012,station:updated,fetchedAt:now+2000,generation:4,completed:3,failed:0});oldScope.resolve();await flush();
+ assert.equal(ui.pendingReadings.has(990012),false,'late old-scope response cannot repopulate cleared buffer');
+ ui.aboutToDisappear();assert.equal(timers.size,0);
+ console.log('PASS map batching: immediate counts, deferred geometry, full tick/completion publication and cancelled-buffer isolation');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
