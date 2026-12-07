@@ -416,27 +416,6 @@ for (const direction of [1,-1]) {
 zoomProbe.aboutToDisappear();
 
 // An old permission request can finish after a later opt-in has started a new one.
-// The full original-image schematic must fit outside the floating overlays.
-for(const [width,height] of [[360,573],[600,360],[800,800]]) {
-  const component=new MapViewerUI();component.getUIContext=ui.getUIContext;
-  component.isActive=true;component.campusMode=true;component.containerWidth=width;component.containerHeight=height;component.renderPixelRatio=3;
-  function boardBounds() {
-    const fw=component.getFittedWidth()*component.scaleValue,fh=component.getFittedHeight()*component.scaleValue;
-    return {left:width/2+(4400/5560-.5)*fw+component.offsetX,right:width/2+(5470/5560-.5)*fw+component.offsetX,
-      top:height/2+(80/6770-.5)*fh+component.offsetY,bottom:height/2+(785/6770-.5)*fh+component.offsetY};
-  }
-  component.focusSchematic();const bounds=boardBounds();
-  assert.ok(bounds.left>=16-1e-8 && bounds.right<=width-80+1e-8,'full schematic fits left of zoom toolbar');
-  assert.ok(bounds.top>=component.focusPanelHeight+132-1e-8 && bounds.bottom<=height-100+1e-8,'full schematic fits between status and navigation panels');
-  const ox=component.offsetX,oy=component.offsetY;component.clampOffset();
-  near(component.offsetX,ox,'clamp retains top-right-board x reserve');near(component.offsetY,oy,'clamp retains y reserve');
-  const oldY=component.offsetY;component.offsetY+=8;component.clampOffset();near(component.offsetY,oldY+8,'drag can continue slightly downward inside reserved space');
-  component.resetView();assert.equal(component.schematicFocusActive,false);assert.equal(component.schematicPanTop,0);assert.equal(component.schematicPanRight,0);
-  component.setScale(5);component.offsetX=-100000;component.offsetY=100000;component.clampOffset();
-  near(component.offsetX,-Math.max(0,(component.getFittedWidth()*5-width)/2),'ordinary view restores original horizontal bounds');
-  near(component.offsetY,Math.max(0,(component.getFittedHeight()*5-height)/2),'ordinary view restores original vertical bounds');
-}
-console.log('PASS schematic focus: complete board fitted beneath panels, safe pan reserve and normal bounds restored');
 async function verifyLateRequestCompletion() {
   const component = new MapViewerUI();
   component.getUIContext = ui.getUIContext;

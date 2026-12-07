@@ -22,7 +22,6 @@ export struct MapStatusOverlay {
   @Prop @Watch('sync') stationIds: number[] = [];
   @Prop hdsImmersiveEnabled: boolean = true;
   @Prop topOffset: number = 12;
-  onSchematicFocus: () => void = () => {};
   @Prop refreshSeconds: number = 15;
   @Prop transparency: number = 45;
   @Prop viewWidth: number = 0;
@@ -44,6 +43,7 @@ export struct MapStatusOverlay {
   @State catalogProgress: string = '';
   @State showAreas: boolean = false;
   @State selectedArea: string = '';
+  @State onlyUnlocated: boolean = false;
   private loadedCampus: boolean = false;
   @State poles: MapPoleState[] = [];
   @State loading: boolean = false;
@@ -70,7 +70,7 @@ export struct MapStatusOverlay {
       if (signature !== this.signature) {
         this.roster = []; this.readings = []; this.pendingReadings.clear(); this.loadedCampus = false;
         this.total = 0; this.completed = 0; this.failed = 0;
-        this.showAreas = false; this.selectedArea = ''; this.catalogError = false;
+        this.showAreas = false; this.selectedArea = ''; this.onlyUnlocated = false; this.catalogError = false;
       }
       this.signature = signature;
     }
@@ -158,11 +158,7 @@ export struct MapStatusOverlay {
   }
   private validFor(): number { return Math.max(30000, MapRefreshSettings.normalize(this.refreshSeconds) * 2000); }
   private areaAnchor(id: string): AttachedArea | undefined {
-    const known = CampusMapExtended.area(id);
-    if (known) return known;
-    const index = this.summaries.filter(area => !CampusMapExtended.area(area.areaId)).findIndex(area => area.areaId === id);
-    if (index < 0) return undefined;
-    return { x: 4400 + (index % 5) * 215, y: 80 + Math.floor(index / 5) * 240, width: 205, height: 225 };
+    return CampusMapExtended.area(id);
   }
   private areaPoint(id: string): MapScreenPoint | undefined {
     const anchor = this.areaAnchor(id);
@@ -170,20 +166,15 @@ export struct MapStatusOverlay {
     return MapViewport.point(this.viewWidth, this.viewHeight, this.imageWidth, this.imageHeight,
       anchor.x / this.imageWidth, anchor.y / this.imageHeight, this.zoom, this.offsetX, this.offsetY, this.pixelRatio);
   }
-  private areaFont(id: string, size: number): number {
-    const anchor = this.areaAnchor(id);
-    return size * Math.min(1, (anchor?.width || 180) / 200, (anchor?.height || 140) / 170) * this.unit();
-  }
   private summaryFont(area: MapAreaSummaryRow): number {
     const anchor = this.areaAnchor(area.areaId);
     const counts = [area.free, area.occupied, area.broken];
     if (area.unknown > 0) counts.push(area.unknown);
     const digits = counts.map(value => String(value).length);
-    const horizontal = this.schematicStations(area.areaId).length > 0;
     const width = (anchor?.width || 180) - 46;
     const height = (anchor?.height || 140) - 10;
-    const widthLimit = horizontal ? width / (digits.reduce((sum, count) => sum + count, 0) * 0.65 + (counts.length - 1) * 0.5) : width / (Math.max(...digits) * 0.74);
-    return Math.min(96, widthLimit, horizontal ? height * 0.32 : height / (counts.length * 1.38)) * this.unit();
+    const widthLimit = width / (Math.max(...digits) * 0.74);
+    return Math.min(96, widthLimit, height / (counts.length * 1.38)) * this.unit();
   }
   private areaWidth(id: string): number { return (this.areaAnchor(id)?.width || 180) * this.unit(); }
   private areaHeight(id: string): number { return (this.areaAnchor(id)?.height || 140) * this.unit(); }
@@ -192,18 +183,8 @@ export struct MapStatusOverlay {
   private areaVisible(id: string): boolean {
     return this.areaAnchor(id) !== undefined;
   }
-  private schematicStations(id: string): CampusCatalogStation[] {
-    return this.roster.filter(station => station.areaId === id && (!CampusMapLocations.findOutlet(station.stationId, 1) || this.schematicOutlets(station.stationId).length > 0));
-  }
-  private schematicOutlets(id: number): OutletDetail[] {
+  private unlocatedOutlets(id: number): OutletDetail[] {
     return (this.reading(id)?.station.outlets || []).filter(outlet => !CampusMapLocations.findOutlet(id, outlet.serial));
-  }
-  private schematicKey(station: CampusCatalogStation): string {
-    return `${station.stationId}:${this.fresh(station.stationId)}:` + this.schematicOutlets(station.stationId).map(outlet => `${outlet.serial}-${outlet.status}`).join(',');
-  }
-  private shortName(name: string): string {
-    const match = name.match(/(\d+(?:[-－]\d+)?)\s*号/);
-    return match ? match[1] : '站';
   }
   private summaryText(area: MapAreaSummaryRow): string {
     return area.confirmedStations > 0 ? `● ${area.free} 空闲 · ${area.occupied} 占用 · ${area.broken} 故障` : '空闲 — · 占用 — · 故障 —';
@@ -211,8 +192,10 @@ export struct MapStatusOverlay {
   private coverage(area: MapAreaSummaryRow): string {
     return `${area.confirmedStations}/${area.stationCount}站已确认${area.unknown > 0 ? ` · ${area.unknown}插座未确认` : ''}`;
   }
-  private openArea(id: string): void { this.selectedArea = id; this.showAreas = true; }
-  private selectedStations(): CampusCatalogStation[] { return this.roster.filter(station => station.areaId === this.selectedArea); }
+  private openArea(id: string): void { this.onlyUnlocated = false; this.selectedArea = id; this.showAreas = true; }
+  private unlocatedStations(): CampusCatalogStation[] { return this.roster.filter(station => !CampusMapLocations.findOutlet(station.stationId, 1) || this.unlocatedOutlets(station.stationId).length > 0); }
+  private openUnlocated(): void { this.onlyUnlocated = true; this.selectedArea = ''; this.showAreas = true; }
+  private selectedStations(): CampusCatalogStation[] { return this.onlyUnlocated ? this.unlocatedStations() : this.roster.filter(station => station.areaId === this.selectedArea); }
   private reading(id: number): StationSnapshot | undefined { return this.readings.find(row => row.station.id === id); }
   private fresh(id: number): boolean {
     const row = this.reading(id);
@@ -222,29 +205,29 @@ export struct MapStatusOverlay {
   areaSheet() {
     Column({ space: 12 }) {
       Row() {
-        Text(this.selectedArea ? this.roster.find(row => row.areaId === this.selectedArea)?.areaName || '充电区' : '充电区汇总')
+        Text(this.onlyUnlocated ? '位置存疑' : this.selectedArea ? this.roster.find(row => row.areaId === this.selectedArea)?.areaName || '充电区' : '充电区汇总')
           .fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.theme.textPrimary).layoutWeight(1)
-        if (this.selectedArea) { Button('全部区域').id('mapAreasBack').fontSize(12).width(76).height(32).padding({ left: 6, right: 6 }).onClick(() => { this.selectedArea = ''; }) }
+        if (this.selectedArea || this.onlyUnlocated) { Button('全部区域').id('mapAreasBack').fontSize(12).width(76).height(32).padding({ left: 6, right: 6 }).onClick(() => { this.selectedArea = ''; this.onlyUnlocated = false; }) }
       }.width('100%').padding({ right: 44 })
       Text(this.campusMode ? `清水河校区 · ${this.roster.length}站 · ${this.summaries.length}区` : '当前配置内的站点汇总')
         .fontSize(12).fontColor(this.theme.textSecondary).width('100%')
       List({ space: 10 }) {
-        if (!this.selectedArea) {
+        if (!this.selectedArea && !this.onlyUnlocated) {
           ForEach(this.summaries, (area: MapAreaSummaryRow) => {
             ListItem() {
               Column({ space: 5 }) {
                 Text(area.areaName + '  ›').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).width('100%')
                 Text(this.summaryText(area)).fontSize(12).fontColor(this.theme.textPrimary).width('100%')
-                Text(this.coverage(area) + (CampusMapExtended.area(area.areaId) ? '' : ' · 位置待核对')).fontSize(11).fontColor(this.theme.textSecondary).width('100%')
+                Text(this.coverage(area) + (CampusMapExtended.area(area.areaId) ? '' : ' · 位置存疑')).fontSize(11).fontColor(this.theme.textSecondary).width('100%')
               }.padding(12).width('100%').borderRadius(ShapeTokens.CARD).backgroundColor(this.theme.secondaryBackground)
-                .id(`areaList-${area.areaId}`).onClick(() => { this.selectedArea = area.areaId; })
+                .id(`areaList-${area.areaId}`).onClick(() => { this.selectedArea = area.areaId; this.onlyUnlocated = false; })
             }
           }, (area: MapAreaSummaryRow) => `${area.areaId}:${area.free}:${area.occupied}:${area.broken}:${area.unknown}:${area.confirmedStations}:${area.stationCount}`)
         } else {
           ForEach(this.selectedStations(), (station: CampusCatalogStation) => {
             ListItem() {
               Column({ space: 6 }) {
-                Text(station.stationName).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).width('100%')
+                Text(station.stationName + (!CampusMapLocations.findOutlet(station.stationId, 1) ? ' · 位置存疑' : '')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.theme.textPrimary).width('100%')
                 Text(this.fresh(station.stationId) ? `已更新 · ${new Date(this.reading(station.stationId)?.fetchedAt || 0).toLocaleTimeString()}` : '未确认 · 等待更新')
                   .fontSize(11).fontColor(this.theme.textSecondary).width('100%')
                 Flex({ wrap: FlexWrap.Wrap }) {
@@ -305,18 +288,12 @@ export struct MapStatusOverlay {
   @Builder
   areaStatistics(area: MapAreaSummaryRow) {
     Row({ space: 6 * this.unit() }) {
-      if (this.schematicStations(area.areaId).length > 0) {
-        Row({ space: this.summaryFont(area) * 0.5 }) {
-          this.areaCounts(area)
-        }.layoutWeight(1).justifyContent(FlexAlign.Center)
-      } else {
-        Column() {
-          this.areaCounts(area)
-        }.layoutWeight(1).height('100%').justifyContent(FlexAlign.SpaceEvenly)
-      }
+      Column() {
+        this.areaCounts(area)
+      }.layoutWeight(1).height('100%').justifyContent(FlexAlign.SpaceEvenly)
       this.areaRatio(area)
     }.width('100%')
-      .height(this.schematicStations(area.areaId).length > 0 ? this.summaryFont(area) * 1.4 + 16 * this.unit() : this.areaHeight(area.areaId) - 10 * this.unit())
+      .height(this.areaHeight(area.areaId) - 10 * this.unit())
       .padding(8 * this.unit()).borderRadius(16 * this.unit())
       .backgroundColor('#CC18202C')
       .border({ width: this.unit(), color: '#40FFFFFF' })
@@ -344,26 +321,6 @@ export struct MapStatusOverlay {
         if (this.areaVisible(area.areaId)) {
           Column({ space: 2 * this.unit() }) {
             this.areaStatistics(area)
-            if (this.schematicStations(area.areaId).length > 0) {
-              Text(CampusMapExtended.area(area.areaId) ? '区内示意' : '位置待核对 · 状态示意').fontSize(this.areaFont(area.areaId, 14)).maxFontScale(1).fontColor(this.theme.textSecondary).width('100%')
-              Column({ space: this.unit() }) {
-                ForEach(this.schematicStations(area.areaId), (station: CampusCatalogStation) => {
-                  Row({ space: this.unit() }) {
-                    Text(this.shortName(station.stationName)).fontSize(this.areaFont(area.areaId, 12)).maxFontScale(1)
-                      .fontColor(this.theme.textPrimary).width(24 * this.unit()).maxLines(1)
-                    if (this.schematicOutlets(station.stationId).length > 0) {
-                      ForEach(this.schematicOutlets(station.stationId), (outlet: OutletDetail) => {
-                        Rect().fill(MapPoleStatus.color(this.fresh(station.stationId) ? outlet.status : 0))
-                          .layoutWeight(1).height('100%').opacity(1 - this.transparency / 100)
-                          .accessibilityText(`${station.stationName} 插座${outlet.serial} ${MapPoleStatus.label(this.fresh(station.stationId) ? outlet.status : 0)}`)
-                      }, (outlet: OutletDetail) => `${outlet.serial}:${outlet.status}`)
-                    } else {
-                      Rect().fill(MapPoleStatus.color(0)).layoutWeight(1).height('100%').opacity(1 - this.transparency / 100)
-                    }
-                  }.width('100%').layoutWeight(1).id(`mapSchematic-${station.stationId}`)
-                }, (station: CampusCatalogStation) => this.schematicKey(station))
-              }.width('100%').layoutWeight(1)
-            }
           }.width(this.areaWidth(area.areaId)).height(this.areaHeight(area.areaId))
             .padding(5 * this.unit())
             .accessibilityText(`${area.areaName}，${this.summaryText(area)}，${this.coverage(area)}`)
@@ -390,9 +347,9 @@ export struct MapStatusOverlay {
         }.width('100%')
         if (this.campusMode) {
           Row() {
-            Text('精确桩位与区内示意').fontSize(9).fontColor(this.theme.textSecondary).layoutWeight(1)
-            Button('待定位示意').id('mapSchematicFocus').height(24).fontSize(10).padding({ left: 6, right: 6 })
-              .onClick(() => this.onSchematicFocus())
+            Text(`已对齐 ${this.roster.length - this.unlocatedStations().length}站 · 存疑 ${this.unlocatedStations().length}站`).fontSize(9).fontColor(this.theme.textSecondary).layoutWeight(1)
+            Button('存疑站点').id('mapUnlocatedButton').height(24).fontSize(10).padding({ left: 6, right: 6 })
+              .onClick(() => this.openUnlocated())
           }.width('100%')
         }
       }.id('mapStatusPanel').padding(10).borderRadius(ShapeTokens.CARD).backgroundColor(FloatingSurface.color(this.theme, this.hdsImmersiveEnabled))

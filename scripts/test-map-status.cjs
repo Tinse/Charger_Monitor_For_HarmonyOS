@@ -78,7 +78,7 @@ function attachmentTests(){
   for(const [ox,oy] of [[0,0],[-411,327],[10000,-10000]]){
    ui.offsetX=ox;ui.offsetY=oy;
    for(const id of areaIds){
-    const anchor=ui.areaAnchor(id);assert.ok(anchor,'each region has an image-attached summary or clearly separated schematic');
+    const anchor=ui.areaAnchor(id);if (!anchor) { assert.equal(ui.areaVisible(id),false,'unmatched areas must not be placed on invented map positions'); continue; }
     close(ui.areaX(id),180+(anchor.x/ui.imageWidth-.5)*fw*zoom+ox,'x uses original map transform');
     close(ui.areaY(id),286.5+(anchor.y/ui.imageHeight-.5)*fh*zoom+oy,'y uses original map transform');
     close(ui.areaWidth(id),anchor.width*fw/ui.imageWidth*zoom,'width scales with source image');
@@ -91,7 +91,7 @@ function attachmentTests(){
   }
  }
  const source=fs.readFileSync(path.join(root,'components/MapStatusOverlay.ets'),'utf8');
- const geometry=source.slice(source.indexOf('  private areaAnchor('),source.indexOf('  private schematicStations('));
+ const geometry=source.slice(source.indexOf('  private areaAnchor('),source.indexOf('  private unlocatedOutlets('));
  assert.doesNotMatch(geometry,/placements|clamp/,'labels never clamp or float relative to viewport');
  console.log(`PASS image-attached areas: ${checked} original-coordinate, scale, pan and offscreen cases`);
 }
@@ -131,18 +131,17 @@ function outletCoverageTests(){
  for(const reading of ui.readings){
   const id=reading.station.id;
   const exact=new Set(ui.poles.filter(row=>row.stationId===id).flatMap(row=>[row.serial,row.serial+1]));
-  const schematic=ui.schematicOutlets(id).map(outlet=>outlet.serial);
+  const schematic=ui.unlocatedOutlets(id).map(outlet=>outlet.serial);
   for(const outlet of reading.station.outlets){
-   assert.equal(Number(exact.has(outlet.serial))+Number(schematic.includes(outlet.serial)),1,'every returned outlet has exactly one physical or schematic color block');checked++;
+   assert.equal(Number(exact.has(outlet.serial))+Number(schematic.includes(outlet.serial)),1,'every returned outlet is either calibrated or explicitly unresolved');checked++;
   }
   assert.equal(new Set(schematic).size,schematic.length);
-  if(schematic.length)assert.ok(ui.schematicStations(ui.roster.find(row=>row.stationId===id).areaId).some(row=>row.stationId===id),'extra and uncalibrated outlets belong to their area panel');
+  if(schematic.length)assert.ok(ui.unlocatedStations().some(row=>row.stationId===id),'extra and uncalibrated outlets belong to their area panel');
  }
- assert.ok(ui.schematicOutlets(56924).some(outlet=>outlet.serial===13),'outlets beyond old eight-socket calibration are not dropped');
+ assert.ok(ui.unlocatedOutlets(56924).some(outlet=>outlet.serial===13),'outlets beyond old eight-socket calibration are not dropped');
  const source=fs.readFileSync(path.join(root,'components/MapStatusOverlay.ets'),'utf8');
- assert.match(source,/ForEach\(this\.schematicStations\(area\.areaId\)/);
- assert.match(source,/ForEach\(this\.schematicOutlets\(station\.stationId\)/);
- console.log(`PASS color-block ownership: ${checked} returned outlets across calibrated, mixed and new stations`);
+ ui.openUnlocated(); assert.equal(ui.selectedStations().length,2,'unknown and extra sockets remain queryable'); ui.openArea('main-c'); assert.equal(ui.onlyUnlocated,false); assert.equal(ui.selectedStations().length,1);
+ console.log(`PASS calibrated/unresolved ownership: ${checked} returned outlets across calibrated, mixed and new stations`);
 }
 
 async function main(){
@@ -186,7 +185,7 @@ async function campusTests(){
  assert.equal(ui.summaries[0].free,1);assert.equal(ui.summaries[0].occupied,1);assert.equal(ui.summaries[0].broken,1);
  assert.equal(ui.summaries[0].stationCount,127);assert.equal(ui.summaries[0].confirmedStations,1);
  assert.equal(ui.reading(100126).station.id,100126,'progress is retained when shared cache does not track this custom station');
- assert.equal(ui.poles.length,0,'uncalibrated stations never fabricate physical pole coordinates');assert.equal(ui.schematicOutlets(100126).length,3,'all uncalibrated outlets get area schematic color blocks');
+ assert.equal(ui.poles.length,0,'uncalibrated stations never fabricate physical pole coordinates');assert.equal(ui.unlocatedOutlets(100126).length,3,'uncalibrated outlets remain accessible in the unresolved list');
  request.resolve();await flush();assert.equal(ui.loading,false);
  ui.refresh(false);const retry=requests.at(-1);
  retry.progress({stationId:100126,station:null,completed:1,failed:1});

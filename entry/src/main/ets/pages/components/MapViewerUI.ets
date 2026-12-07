@@ -48,9 +48,6 @@ export struct MapViewerUI {
   @State lastOffsetX: number = 0;
   @State lastOffsetY: number = 0;
 
-  private schematicFocusActive: boolean = false;
-  private schematicPanTop: number = 0;
-  private schematicPanRight: number = 0;
   private pinching: boolean = false;
   private panInterrupted: boolean = false;
   private pinchCenterRatioX: number = 0.5;
@@ -167,7 +164,6 @@ export struct MapViewerUI {
   private centerMyLocation(): void {
     const point = CampusMapProjection.project(this.liveLocation.latitude, this.liveLocation.longitude);
     if (!point?.inside || this.containerWidth <= 0 || this.containerHeight <= 0) return;
-    this.clearSchematicFocus();
     const view = MapViewport.focus(this.containerWidth, this.containerHeight, this.imageWidth, this.imageHeight,
       point.x, point.y, 5, this.renderPixelRatio);
     this.scaleValue = view.scale;
@@ -206,7 +202,6 @@ export struct MapViewerUI {
   private applyFocus(): void {
     if (!this.isActive || this.containerWidth <= 0 || this.containerHeight <= 0) return;
     this.followMyLocation = false;
-    this.clearSchematicFocus();
     if (this.campusMode) { this.locatedStationId = 0; this.stopPulse(); this.resetView(); return; }
     const point = CampusMapLocations.findOutlet(this.targetStationId, this.targetOutletSerial) || CampusMapLocations.find(this.targetStationId);
     this.locatedStationId = point ? point.stationId : 0;
@@ -226,40 +221,6 @@ export struct MapViewerUI {
     if (point) this.pulseTimer = setInterval(() => { this.pulseBright = !this.pulseBright; }, 650);
   }
 
-  private clearSchematicFocus(): void {
-    this.schematicFocusActive = false;
-    this.schematicPanTop = 0;
-    this.schematicPanRight = 0;
-  }
-  private focusSchematic(): void {
-    if (!this.isActive || this.containerWidth <= 0 || this.containerHeight <= 0) return;
-    this.followMyLocation = false;
-    this.schematicFocusActive = true;
-    // Fit the entire source-image board into the space below both top panels,
-    // above the floating navigation, and to the left of the zoom toolbar.
-    const left = 16;
-    const right = 80;
-    const top = this.focusPanelHeight + 132;
-    const bottom = 100;
-    const availableWidth = Math.max(1, this.containerWidth - left - right);
-    const availableHeight = Math.max(1, this.containerHeight - top - bottom);
-    const fittedWidth = this.getFittedWidth();
-    const fittedHeight = this.getFittedHeight();
-    if (fittedWidth <= 0 || fittedHeight <= 0) return;
-    const scale = Math.max(this.minScale, Math.min(5,
-      availableWidth / (1070 / 5560 * fittedWidth), availableHeight / (705 / 6770 * fittedHeight)));
-    this.scaleValue = scale; this.pinchValue = scale;
-    this.offsetX = left + availableWidth / 2 - this.containerWidth / 2 + (0.5 - 4935 / 5560) * fittedWidth * scale;
-    this.offsetY = top + availableHeight / 2 - this.containerHeight / 2 + (0.5 - 432.5 / 6770) * fittedHeight * scale;
-    const maxX = Math.max(0, (fittedWidth * scale - this.containerWidth) / 2);
-    const maxY = Math.max(0, (fittedHeight * scale - this.containerHeight) / 2);
-    // The image's top/right edges may move under the overlay reserve. Both
-    // image and annotations still consume exactly the same offset and scale.
-    this.schematicPanTop = Math.max(0, this.offsetY - maxY) + 16;
-    this.schematicPanRight = Math.max(0, -this.offsetX - maxX) + 16;
-    this.clampOffset();
-    this.lastOffsetX = this.offsetX; this.lastOffsetY = this.offsetY;
-  }
   private markerPosition(): MapScreenPoint {
     const point = CampusMapLocations.findOutlet(this.locatedStationId, this.targetOutletSerial) || CampusMapLocations.find(this.locatedStationId);
     return MapViewport.point(this.containerWidth, this.containerHeight, this.imageWidth, this.imageHeight,
@@ -285,7 +246,7 @@ export struct MapViewerUI {
           })
           .scale({ x: this.scaleValue, y: this.scaleValue })
           .translate({ x: this.offsetX, y: this.offsetY })
-        MapStatusOverlay({ onSchematicFocus: () => { this.focusSchematic(); }, refreshSeconds: this.mapRefreshSeconds, campusMode: this.campusMode, topOffset: this.campusMode || this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds) ? this.focusPanelHeight + 20 : 12, hdsImmersiveEnabled: this.hdsImmersiveEnabled, isActive: this.isActive, stationIds: this.stationIds, transparency: this.mapTransparency,
+        MapStatusOverlay({ refreshSeconds: this.mapRefreshSeconds, campusMode: this.campusMode, topOffset: this.campusMode || this.locatedStationId > 0 || CampusMapLocations.isStreetConfig(this.stationIds) ? this.focusPanelHeight + 20 : 12, hdsImmersiveEnabled: this.hdsImmersiveEnabled, isActive: this.isActive, stationIds: this.stationIds, transparency: this.mapTransparency,
           viewWidth: this.containerWidth, viewHeight: this.containerHeight, imageWidth: this.imageWidth,
           imageHeight: this.imageHeight, pixelRatio: this.renderPixelRatio, zoom: this.scaleValue,
           offsetX: this.offsetX, offsetY: this.offsetY, theme: this.theme })
@@ -370,7 +331,6 @@ export struct MapViewerUI {
         this.lastOffsetY = this.offsetY;
         if (resized) {
           if (this.followMyLocation && this.canShowMyLocation()) this.centerMyLocation();
-          else if (this.schematicFocusActive) this.focusSchematic();
           else this.applyFocus();
         }
       })
@@ -516,7 +476,6 @@ export struct MapViewerUI {
   }
 
   private resetView() {
-    this.clearSchematicFocus();
     this.followMyLocation = false;
     this.getUIContext().animateTo({ duration: 300, curve: Curve.EaseOut }, () => {
       this.scaleValue = 1.0;
@@ -552,7 +511,7 @@ export struct MapViewerUI {
   private clampOffset(): void {
     const maxOffsetX = Math.max(0, (this.getFittedWidth() * this.scaleValue - this.containerWidth) / 2);
     const maxOffsetY = Math.max(0, (this.getFittedHeight() * this.scaleValue - this.containerHeight) / 2);
-    this.offsetX = Math.max(-maxOffsetX - this.schematicPanRight, Math.min(maxOffsetX, this.offsetX));
-    this.offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY + this.schematicPanTop, this.offsetY));
+    this.offsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, this.offsetX));
+    this.offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, this.offsetY));
   }
 }
